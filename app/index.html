@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CouchKit Fetch • Downloads</title>
+<style>
+body[data-page=choose] main:not(:has(#editor)){width:min(100%,40em);margin-inline:auto;display:flex;flex-direction:column;justify-content:safe center}
+body[data-page=choose] main>*{flex:none}
+body[data-page=choose] #status{text-align:center}
+body[data-page=choose] h2{margin:0 0 .5em;font-size:1.35em}
+body[data-page=choose] footer{white-space:pre-wrap}
+#connection{display:grid;gap:.55em}
+#connection label{display:grid;grid-template-columns:8em minmax(0,1fr);align-items:center}
+#connection input{margin:0;padding:.34em .7em}
+fieldset{margin:0;min-width:0;border:1px solid #39536a;border-radius:.8em;padding:.3em 1em .68em}
+legend{color:#82f7da;font-weight:650;padding:0 .3em}
+label{display:block;font-size:.91em;color:#d6ecef}
+label+label{margin-top:.38em}
+input{display:block;width:100%;font:inherit;color:white;background:#091522;border:1px solid #52677b;border-radius:.45em;padding:.47em .7em;margin-top:.2em;scroll-margin:.5em}
+input::placeholder{color:#adc2d4}
+input:focus{outline:.15em solid #79f8d9;outline-offset:.1em}
+#actions{display:flex;margin-top:.8em;gap:.7em}
+#actions button{margin-bottom:0;text-align:center;padding:.55em .3em}
+#actions button:first-child{background:#80f1d3;color:#091320;font-weight:700}
+main:has(#editor)>:not(#editor){display:none}
+@media(max-width:650px){#connection label{display:block}#actions{flex-direction:column}}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top right,#123742,transparent 61%),#091320;color:#eef6ff;font:clamp(16px,min(1.65vw,2.85vh),64px)/1.35 system-ui;height:100dvh;display:flex;flex-direction:column;padding:4vh 5vw;gap:2vh}
+body.large{font-size:clamp(18px,min(1.9vw,3.28vh),74px)}
+footer{flex-wrap:wrap}
+body.large footer,body[data-page=keys] footer{column-gap:.58em}
+h2,.details,.query,#status{overflow-wrap:anywhere}
+#status{max-height:4.1em;overflow:auto;white-space:pre-wrap}
+body[data-page=keys] #status{max-height:2.75em}
+body.large #keys{--gap:.32em}
+body.large #keys button{padding:.36em 0}
+header,nav,footer,.row,.details{display:flex;align-items:center;gap:1em}
+footer{row-gap:.2em}
+body[data-page=grab] h2,body[data-page=job] h2{font-size:1.16em;margin:.35em 0 .75em}
+header{font-size:1.24em;font-weight:750;letter-spacing:-.03em}
+header svg{width:1.55em;color:#76efd1;margin-right:-.35em}
+nav{font-size:.79em;margin-left:2vw;gap:.4em}
+small,footer,#status,.details{color:#b4c9db;font-size:.88em}
+header small{margin-left:auto;letter-spacing:.1em;font-size:.64em;color:#75efd3}
+button{color:inherit;font:inherit;border:0;border-radius:.65em;background:#182a3c;padding:.68em 1em;cursor:pointer;text-align:left}
+button:hover{background:#22394a}
+h2:focus,button:focus{outline:.14em solid #79f8d9;background:#194448;outline-offset:.1em}
+nav button{background:transparent;color:#b4c9db;padding:.45em 1em}
+nav button[aria-current=true]{color:#8afbe0;background:#224347}
+main{overflow:auto;padding:.4em;flex:1;scrollbar-color:#365366 transparent;scrollbar-width:thin}
+main button{width:100%;margin-bottom:.65em;scroll-margin:.55em}
+.row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+:focus .row span{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.row small{white-space:nowrap;color:#80f1d3;font-weight:650}
+.details{margin-top:.35em;gap:.8em;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.query{background:#102334;color:#d6ecef;display:flex;align-items:center;gap:.7em}
+.query:before{content:'⌕';font-size:1.4em;line-height:1;color:#81edd3}
+progress{display:block;appearance:none;width:100%;height:.32em;margin:.65em 0 .25em;accent-color:#63e9c8}
+progress::-webkit-progress-bar{background:#354b60;border-radius:1em}
+progress::-webkit-progress-value{background:#63e9c8;border-radius:1em}
+#keys{--gap:.48em;display:grid;gap:var(--gap);padding:.4em}
+#keys>div{display:flex;justify-content:center;gap:var(--gap)}
+#keys button{text-align:center;padding:.53em 0;margin:0;width:calc((100% + var(--gap))/var(--columns) - var(--gap))}
+#keys .controls button{flex:1;width:auto;min-width:0}
+#keys .controls .space{flex:3}
+#keys .controls button:last-child{color:#82f7da;font-weight:700;flex:1.4}
+@media(max-width:760px){body{padding:2vh 3vw}nav{margin:0}header{gap:.7em}nav button{padding:.5em}#keys{--gap:.22em}#keys button{font-size:.8em}footer{font-size:.76em}}
+#mode:has(span){display:grid;gap:.12em;font-size:.67em;line-height:1.2;letter-spacing:0;white-space:nowrap}
+#mode [data-state=failed]{color:#ffaba6}
+#mode [data-state=checking]{color:#c0d3e5}
+@media(max-width:980px){header:has(#mode span){flex-wrap:wrap;row-gap:.35em}header:has(#mode span) nav{order:1;width:100%;margin:0}}
+</style>
+<body data-token="TOKEN"><header><svg viewBox="0 0 128 128"><circle cx="64" cy="64" r="51" fill="none" stroke="currentColor" stroke-width="10"/><path d="M13 66Q39 40 64 65T115 65A51 51 0 0 1 13 66" fill="currentColor"/></svg>CouchKit Fetch<nav></nav><small id="mode" role="status" aria-atomic="true"></small></header>
+<div id="status" role="status"></div><main></main><footer></footer>
+<script src="connections.js"></script>
+<script src="ui.js"></script></body></html>
