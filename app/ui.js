@@ -88,19 +88,21 @@ function remember(el,key){
  el.onfocus=()=>{if(page==='search')activeResult=key;else activeJob=key}
 }
 function hints(){
- if(page==='choose'){
-  $('footer').textContent=fieldEditor?'✚ Move    A Type    X Delete    Y Done    B Cancel':
-   '✚ Move    A Select    B Back    X Text size    •    Type or paste directly into a field'
-  return
- }
  const actions=page==='keys'?['X Delete','Y Search']:page==='search'&&results.length?['Y Sort']:page==='queue'?['Y Refresh']:[]
  if(page==='search')actions.push(body.classList.contains('large')?'X Standard text':'X Larger text')
  $('footer').replaceChildren()
- for(const hint of ['✚ Move','A Select',page==='keys'?'B Cancel edits':'B Back',...actions,...(nav.children.length?['LB/RB Views']:[]),...(desktop?['Start Exit']:[])]){
+ const controls=page==='choose'
+  ?fieldEditor?['✚ Move','A Type','X Delete','Y Done','B Cancel']:['✚ Move','A Select','B Back','X Text size']
+  :['✚ Move','A Select',page==='keys'?'B Cancel edits':'B Back',...actions,...(nav.children.length?['LB/RB Views']:[]),...(desktop?['Start Exit']:[])]
+ for(const hint of controls){
   const [key,...label]=hint.split(' ')
   const b=document.createElement('b');b.textContent=key
-  $('footer').append(b,label.join(' '))
+  b.className=key==='✚'?'pad':key.length>1?'wide':''
+  const group=document.createElement('span')
+  group.append(b,label.join(' '))
+  $('footer').append(group)
  }
+ if(page==='choose'&&!fieldEditor)$('footer').append('Type or paste directly into a field')
 }
 // Only read operations can be abandoned. A cancelled reply must never
 // overwrite a newer request, even if the service already finished it.
@@ -248,6 +250,12 @@ function render(next,index,notice=''){
   const input=button(main,query||'Search for a title…',()=>{editing=true;draft=query;render('keys',nav.children.length+keyIndex)})
   input.className='query'
   remember(input,'')
+  if(!query&&!results.length){
+   const art=document.createElement('div')
+   art.className='empty-search'
+   art.setAttribute('aria-hidden','true')
+   main.append(art)
+  }
   msg.textContent=results.length?results.length+(results.length===1?' result':' results')+'   ·   '+sorts[sort]:query?'No matches. Try another title.':token?'Search your enabled Prowlarr indexers.':'Try “Sintel” or “Big Buck Bunny”.'
   results.sort((a,b)=>sort===0?(b.seeders||0)-(a.seeders||0):sort===1?a.size-b.size:b.size-a.size)
   results.forEach((r,i)=>{

@@ -1,7 +1,7 @@
 # CouchKit Fetch
 
 Search torrents through Prowlarr and manage Transmission downloads from the couch.
-Version 0.1.0 includes a controller-friendly interface, English and Russian on-screen
+Version 0.1.1 includes a controller-friendly interface, English and Russian on-screen
 keyboards, and configurable service connections. Media organization is planned for a later release.
 
 ## Build for Linux x86-64

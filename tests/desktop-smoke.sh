@@ -74,6 +74,8 @@ app.on('browser-window-created',(_,w)=>{
     act('Enter')
     for(let i=0;i<50&&busy;i++)await wait(50)
     assert(page==='search'&&token&&results.length===0,'Live search')
+    assert(main.querySelector('.empty-search'),'Initial search artwork')
+    const sofa=new Image();sofa.src='sofa.webp';await sofa.decode()
     const states=()=>[...document.querySelectorAll('#mode span')].map(el=>el.dataset.state).join(',')
     assert(states()==='connected,connected'&&msg.textContent.includes('Connected to Prowlarr and Transmission'),'Connection receipt')
     const oldCheck=checkServices()
@@ -214,6 +216,7 @@ app.on('browser-window-created',(_,w)=>{
     draft='big';act('Y');await wait(50)
     late([samples[1]]);await wait(20)
     assert(results[0]===samples[0]&&query==='big','Ignore stale search result')
+    assert(!main.querySelector('.empty-search'),'Hide artwork for results')
     let sends=0
     request=async(op,data)=>{
      if(op==='queue')throw Error('Offline')

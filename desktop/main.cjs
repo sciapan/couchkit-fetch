@@ -116,7 +116,7 @@ else {
     local.setPermissionRequestHandler((_wc,_p,cb)=>cb(false))
     local.webRequest.onBeforeRequest((details,cb)=>cb({cancel:!details.url.startsWith('file:')}))
     win = new BrowserWindow({width:1280,height:800,fullscreen:!process.argv.includes('--windowed'),
-      backgroundColor:'#0b1220',autoHideMenuBar:true,
+      icon:path.join(__dirname,'couchkit-fetch.png'),backgroundColor:'#06140f',autoHideMenuBar:true,
       webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,'preload.cjs')}})
     win.removeMenu()
     win.webContents.setWindowOpenHandler(()=>({action:'deny'}))

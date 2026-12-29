@@ -76,14 +76,20 @@ def api(data):
 class Handler(BaseHTTPRequestHandler):
     def reply(self, code, body, mime='application/json'):
         self.send_response(code)
-        self.send_header('Content-Type',mime+'; charset=utf-8')
+        binary = isinstance(body, bytes)
+        self.send_header('Content-Type', mime if binary else mime+'; charset=utf-8')
         self.send_header('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'")
         self.send_header('Cache-Control','no-store')
         self.end_headers()
-        self.wfile.write(body.encode())
+        self.wfile.write(body if binary else body.encode())
 
     def do_GET(self):
-        if self.headers.get('Host')!=HOST or self.path not in ('/','/ui.js','/connections.js'):
+        if self.headers.get('Host')!=HOST:
+            return self.send_error(404)
+        images = {'/sofa.webp':'image/webp', '/couchkit-fetch.png':'image/png'}
+        if self.path in images:
+            return self.reply(200,(ROOT/self.path[1:]).read_bytes(),images[self.path])
+        if self.path not in ('/','/ui.js','/connections.js'):
             return self.send_error(404)
         if self.path=='/':
             html=(ROOT/'index.html').read_text().replace('TOKEN',TOKEN if LIVE else '')

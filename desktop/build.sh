@@ -14,8 +14,8 @@ unzip -q work/electron.zip -d "$bundle"
 mv "$bundle/electron" "$bundle/couchkit-fetch"
 mkdir -p "$bundle/resources/app"
 cp desktop/{bridge.py,package.json,main.cjs,preload.cjs} \
-   app/{index.html,connections.js,ui.js,server.py} "$bundle/resources/app/"
-cp desktop/{couchkit-fetch.svg,install.sh} "$bundle/"
+   app/{index.html,sofa.webp,couchkit-fetch.png,connections.js,ui.js,server.py} "$bundle/resources/app/"
+cp desktop/install.sh "$bundle/"
 chmod +x "$bundle/install.sh"
 if [[ -f "$bundle/resources/default_app.asar" ]]; then
   mv "$bundle/resources/default_app.asar" "$stage/"

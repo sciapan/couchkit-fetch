@@ -15,7 +15,7 @@ Type=Application
 Name=CouchKit Fetch
 Comment=Search and manage downloads with a controller
 Exec="$target/couchkit-fetch"
-Icon=$target/couchkit-fetch.svg
+Icon=$target/resources/app/couchkit-fetch.png
 Terminal=false
 Categories=Network;FileTransfer;
 ENTRY
