@@ -78,7 +78,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         binary = isinstance(body, bytes)
         self.send_header('Content-Type', mime if binary else mime+'; charset=utf-8')
-        self.send_header('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'")
+        self.send_header('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; style-src 'self'")
         self.send_header('Cache-Control','no-store')
         self.end_headers()
         self.wfile.write(body if binary else body.encode())
@@ -89,7 +89,10 @@ class Handler(BaseHTTPRequestHandler):
         images = {'/sofa.webp':'image/webp', '/couchkit-fetch.png':'image/png'}
         if self.path in images:
             return self.reply(200,(ROOT/self.path[1:]).read_bytes(),images[self.path])
-        if self.path not in ('/','/ui.js','/connections.js'):
+        if self.path=='/styles.css':
+            return self.reply(200,(ROOT/'styles.css').read_text(),'text/css')
+        if self.path not in ('/','/ui.js','/library.js','/connections.js','/controls.js',
+                             '/keyboard.js','/kodi.js','/library-settings.js','/organizer.js'):
             return self.send_error(404)
         if self.path=='/':
             html=(ROOT/'index.html').read_text().replace('TOKEN',TOKEN if LIVE else '')

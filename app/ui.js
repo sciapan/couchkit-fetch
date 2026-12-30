@@ -87,23 +87,6 @@ const focusAt=i=>{
 function remember(el,key){
  el.onfocus=()=>{if(page==='search')activeResult=key;else activeJob=key}
 }
-function hints(){
- const actions=page==='keys'?['X Delete','Y Search']:page==='search'&&results.length?['Y Sort']:page==='queue'?['Y Refresh']:[]
- if(page==='search')actions.push(body.classList.contains('large')?'X Standard text':'X Larger text')
- $('footer').replaceChildren()
- const controls=page==='choose'
-  ?fieldEditor?['✚ Move','A Type','X Delete','Y Done','B Cancel']:['✚ Move','A Select','B Back','X Text size']
-  :['✚ Move','A Select',page==='keys'?'B Cancel edits':'B Back',...actions,...(nav.children.length?['LB/RB Views']:[]),...(desktop?['Start Exit']:[])]
- for(const hint of controls){
-  const [key,...label]=hint.split(' ')
-  const b=document.createElement('b');b.textContent=key
-  b.className=key==='✚'?'pad':key.length>1?'wide':''
-  const group=document.createElement('span')
-  group.append(b,label.join(' '))
-  $('footer').append(group)
- }
- if(page==='choose'&&!fieldEditor)$('footer').append('Type or paste directly into a field')
-}
 // Only read operations can be abandoned. A cancelled reply must never
 // overwrite a newer request, even if the service already finished it.
 async function read(label,fetchData,apply){
@@ -242,9 +225,10 @@ function render(next,index,notice=''){
   button(main,'Exit CouchKit Fetch',()=>desktop.send({op:'exit'}))
   focusAt(0);return
  }
+ if(page==='library')return drawLibrary()
  button(nav,'Search',showSearch).setAttribute('aria-current',!['queue','job'].includes(page))
  button(nav,'Downloads',showQueue).setAttribute('aria-current',['queue','job'].includes(page))
- if(settingsAvailable)button(nav,'Settings',settings)
+ if(settingsAvailable){button(nav,'Library',()=>openLibrary());button(nav,'Settings',settings)}
  hints()
  if(page==='search'){
   const input=button(main,query||'Search for a title…',()=>{editing=true;draft=query;render('keys',nav.children.length+keyIndex)})
@@ -293,187 +277,6 @@ function render(next,index,notice=''){
  }
  main.scrollTop=oldPage===next?scroll:0
  focusAt(index??nav.children.length)
-}
-let preferredX=null
-function keyboard(parent=main,layout=0){
- const grid=document.createElement('div')
- grid.id='keys'
- parent.append(grid)
- preferredX=null
- const symbols=['!@#$%^&*()_+', '~`|{}[]<>?=', String.raw`'"\;,:/.-`,'€£¥']
- const latin=['1234567890-.','qwertyuiop','asdfghjkl','zxcvbnm:/_']
- const rows=fieldEditor?[latin,latin.map(r=>r.toUpperCase()),symbols][layout]:ru?['ё1234567890-.','йцукенгшщзхъ','фывапролджэ','ячсмитьбю']:
-               ['1234567890-.','qwertyuiop','asdfghjkl','zxcvbnm']
- grid.style.setProperty('--columns',rows[0].length)
- for(const letters of rows){
-  const line=document.createElement('div')
-  grid.append(line)
-  for(const c of letters)button(line,c,()=>type(c))
- }
- const controls=document.createElement('div')
- controls.className='controls'
- grid.append(controls)
- if(fieldEditor)button(controls,['ABC','#+=','abc'][layout],()=>{
-  grid.remove()
-  keyboard(parent,(layout+1)%3)
-  $('.controls button').focus()
- })
- else button(controls,ru?'ABC':'АБВ',()=>{
-  ru=!ru
-  keyIndex=0
-  render('keys')
-  $('.controls button').focus()
- })
- button(controls,'Clear',()=>{if(fieldEditor)fieldEditor.input.value='';else draft='';type('')})
- button(controls,'Space',()=>type(' ')).className='space'
- button(controls,'⌫',()=>type('Backspace'))
- if(fieldEditor)button(controls,'Done',()=>fieldEditor.finish(true))
- else button(controls,'Search',search)
- grid.addEventListener('focusin',e=>{
-  if(!fieldEditor)keyIndex=[...grid.querySelectorAll('button')].indexOf(e.target)
-  preferredX=null
- })
-}
-function moveKey(current,dx,dy){
- if(dx){
-  const target=dx<0?current.previousElementSibling:current.nextElementSibling
-  target?.focus()
-  return
- }
- const row=current.parentElement
- const adjacent=dy<0?row.previousElementSibling:row.nextElementSibling
- if(!adjacent){
-  if(dy<0&&!fieldEditor)focusAt(0)
-  return
- }
- // Preserve the column across staggered rows and wide controls.
- const rect=current.getBoundingClientRect()
- const x=preferredX??(rect.left+rect.width/2)
- function distance(el){
-  const box=el.getBoundingClientRect()
-  return Math.max(0,box.left-x,x-box.right)
- }
- const target=[...adjacent.children].reduce((a,b)=>distance(a)<=distance(b)?a:b)
- target.focus()
- preferredX=x
-}
-function showDraft(){
- msg.textContent=draft+'▏'
- msg.scrollTop=msg.scrollHeight
-}
-function type(c){
- if(fieldEditor){
-  fieldEditor.changed=true
-  const input=fieldEditor.input
-  input.value=c==='Backspace'?input.value.slice(0,-1):input.value+c
-  input.scrollLeft=input.scrollWidth
-  return
- }
- draft=c==='Backspace'?draft.slice(0,-1):(draft+c).slice(0,160)
- showDraft()
-}
-let exitOrigin
-function openExit(){
- exitOrigin=[page,[...document.querySelectorAll('button')].indexOf(document.activeElement)]
- render('exit')
-}
-function closeExit(){
- render(...exitOrigin)
- if(page==='queue')refresh()
-}
-function back(){
- if(page==='exit')return closeExit()
- if(desktop&&page==='search')return openExit()
- if(page==='keys'){editing=false;draft=query}
- if(page==='queue')return showSearch()
- if(page==='job')render('queue',selection+nav.children.length)
- else if(page==='grab')render('search',selection+1+nav.children.length)
- else render('search')
-}
-function act(k){
- if(busy){
-  if(k==='Escape'&&pendingRead)cancelRead()
-  return
- }
- if(page==='choose')return setupAction(k,document.activeElement)
- if(desktop&&k==='Menu'&&page!=='choose'&&page!=='exit')return openExit()
- const current=document.activeElement,i=[...document.querySelectorAll('button')].indexOf(current)
- if(k==='Escape')return back()
- if((page==='choose'||page==='exit')&&(k==='LB'||k==='RB'))return
- if(k==='LB')return showSearch()
- if(k==='RB')return showQueue()
- if(k==='X'&&(page==='search'||page==='choose'))return toggleText()
- if(k==='X'&&page==='keys')return type('Backspace')
- if(k==='Y'){
-  if(page==='keys')return search()
-  if(page==='queue')return refresh()
-  if(page==='search'&&results.length){sort=(sort+1)%sorts.length;render('search',i<=nav.children.length?i:undefined)}
-  return
- }
- if(k==='X')return
- if(k==='Enter')return current.closest('button')?.click()
- if(!k.startsWith('Arrow'))return
- const dx=k==='ArrowLeft'?-1:k==='ArrowRight'?1:0
- const dy=k==='ArrowUp'?-1:k==='ArrowDown'?1:0
- if(page==='keys'){
-  if(i>=nav.children.length)return moveKey(current,dx,dy)
-  if(dy>0)return focusAt(nav.children.length+keyIndex)
- }
- if(nav.contains(current)){
-  if(dx)focusAt(Math.max(0,Math.min(nav.children.length-1,i+dx)))
-  if(dy>0)focusAt(nav.children.length)
-  return
- }
- if(!dy)return
- if(current===main.querySelector('h2')){
-  if(dy<0&&main.scrollTop===0)return focusAt(page==='job'?1:0)
-  if(dy>0&&current.getBoundingClientRect().bottom<=main.getBoundingClientRect().bottom)return focusAt(nav.children.length)
-  main.scrollBy(0,dy*main.clientHeight*.75)
-  return
- }
- if(i===nav.children.length&&dy<0&&nav.children.length){
-  if(main.scrollTop>0&&(page==='grab'||page==='job')){
-   main.querySelector('h2').focus({preventScroll:true})
-   main.scrollBy(0,-main.clientHeight*.75)
-   return
-  }
-  return focusAt(page==='queue'||page==='job'?1:0)
- }
- focusAt(i+dy)
-}
-window.onkeydown=e=>{
- if(busy){
-  if(e.key==='Escape'&&!e.repeat)act('Escape')
-  e.preventDefault()
-  return
- }
- if(page==='choose'){
-  if(e.target.tagName==='INPUT'&&['ArrowLeft','ArrowRight'].includes(e.key))return
-  if(fieldEditor&&e.target.tagName!=='INPUT'&&!e.ctrlKey&&!e.metaKey&&(e.key.length===1||e.key==='Backspace')){
-   e.preventDefault();return type(e.key)
-  }
- }
- if(e.ctrlKey||e.altKey||e.metaKey)return
- if(page==='keys'&&e.key==='Enter'&&e.shiftKey){e.preventDefault();return search()}
- if(e.key==='F3'&&!e.repeat){e.preventDefault();toggleText();return}
- if(e.key==='F2'){e.preventDefault();return act('Y')}
- if(page==='keys'&&(e.key.length===1||e.key==='Backspace')){e.preventDefault();type(e.key);return}
- if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter','Escape'].includes(e.key)){
-  e.preventDefault();if(!e.repeat||e.key.startsWith('Arrow'))act(e.key)
- }
-}
-let held='',repeat=0
-function poll(t){
- const pad=[...(navigator.getGamepads?.()||[])].find(Boolean)
- const map={2:'X',3:'Y',9:'Menu',0:'Enter',1:'Escape',4:'LB',5:'RB',12:'ArrowUp',13:'ArrowDown',14:'ArrowLeft',15:'ArrowRight'}
- let k=''
- if(pad&&document.hasFocus()){
-  k=map[Object.keys(map).find(i=>pad.buttons[i]?.pressed)]||''
-  const [x,y]=pad.axes
-  if(!k)k=y<-.6?'ArrowUp':y>.6?'ArrowDown':x<-.6?'ArrowLeft':x>.6?'ArrowRight':''
- }
- if(k&&(k!==held||(k.startsWith('Arrow')&&t>repeat))){act(k);repeat=t+(k===held?150:420)}
- held=k;requestAnimationFrame(poll)
 }
 function start(mode,connected=false){
  clearTimeout(confirmationTimer)

@@ -13,12 +13,12 @@ bundle="$stage/couchkit-fetch"
 unzip -q work/electron.zip -d "$bundle"
 mv "$bundle/electron" "$bundle/couchkit-fetch"
 mkdir -p "$bundle/resources/app"
-cp desktop/{bridge.py,package.json,main.cjs,preload.cjs} \
-   app/{index.html,sofa.webp,couchkit-fetch.png,connections.js,ui.js,server.py} "$bundle/resources/app/"
+cp desktop/{catalog.py,library_db.py,credentials.cjs,requests.cjs,library.py,kodi.py,bridge.py,package.json,main.cjs,preload.cjs} \
+   app/{index.html,styles.css,keyboard.js,controls.js,kodi.js,library-settings.js,organizer.js,sofa.webp,couchkit-fetch.png,library.js,connections.js,ui.js,server.py} "$bundle/resources/app/"
 cp desktop/install.sh "$bundle/"
 chmod +x "$bundle/install.sh"
 if [[ -f "$bundle/resources/default_app.asar" ]]; then
   mv "$bundle/resources/default_app.asar" "$stage/"
 fi
-tar -C "$stage" -czf "$stage/release.tar.gz" couchkit-fetch
+tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-0}" --owner=0 --group=0 --numeric-owner --mode="u+rwX,go+rX,go-w" -C "$stage" -czf "$stage/release.tar.gz" couchkit-fetch
 mv "$stage/release.tar.gz" dist/couchkit-fetch-linux-x64.tar.gz

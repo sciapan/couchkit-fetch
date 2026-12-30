@@ -2,3 +2,6 @@
 /work/
 __pycache__/
 *.py[cod]
+
+# Local review notes
+/UX-review*.md

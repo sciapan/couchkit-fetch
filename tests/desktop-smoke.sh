@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 mkdir -p work
 test_home=$(mktemp -d "$PWD/work/smoke.XXXXXXXX")
 trap 'rm -rf -- "$test_home"' EXIT
-export HOME="$test_home"
+export HOME="$test_home" XDG_DATA_HOME="$test_home/.local/share"
 export XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
 tar xzf dist/couchkit-fetch-linux-x64.tar.gz -C "$HOME"
 bash "$HOME/couchkit-fetch/install.sh"
@@ -29,6 +29,28 @@ if data['op'] == 'connect':
     sys.exit()
 print(json.dumps({'error': 'Unexpected test request'}))
 PYTHON
+mkdir -p "$HOME/Review"/{Mixed,Extras,Season}
+touch "$HOME/Review/Mixed/Film.2022.mkv" "$HOME/Review/Mixed/Story.S02E01.mkv" "$HOME/Review/Extras/Sample.mkv"
+for n in {01..12}; do touch "$HOME/Review/Season/Series.S01E$n.mkv"; done
+mkdir -p "$HOME/Videos/Collection"
+truncate -s 4M "$HOME/Videos/Collection/First.2020.mkv"
+touch "$HOME/Videos/Collection/First.2020.mkv" "$HOME/Videos/Collection/Second.2021.mp4"
+mkdir -p "$HOME/Downloads/CouchKit/complete/Show"
+touch "$HOME/Downloads/CouchKit/complete/Show/Show.S01E01.mkv" "$HOME/Downloads/CouchKit/complete/Show/Show.S01E02.mkv"
+mkdir -p "$HOME/bin" "$HOME/.var/app/tv.kodi.Kodi/data/userdata"
+export PATH="$HOME/bin:$PATH"
+cat > "$HOME/bin/flatpak" <<'FAKE'
+#!/bin/bash
+case "$1" in
+  ps) exit 0 ;;
+  info) if grep -qs "Library:ro" "$XDG_DATA_HOME/flatpak/overrides/tv.kodi.Kodi"; then echo read-only; else echo hidden; fi ;;
+  override) test "$2" = --user && test "$3" = "--filesystem=$HOME/Media/Library:ro" && test "$4" = tv.kodi.Kodi &&
+    mkdir -p "$XDG_DATA_HOME/flatpak/overrides" &&
+    printf '[Context]\nfilesystems=%s/Media/Library:ro;\n' "$HOME" > "$XDG_DATA_HOME/flatpak/overrides/tv.kodi.Kodi" ;;
+  *) exit 1 ;;
+esac
+FAKE
+chmod +x "$HOME/bin/flatpak"
 cat >> resources/app/main.cjs <<'JS'
 app.on('browser-window-created',(_,w)=>{
  w.webContents.setBackgroundThrottling(false)
@@ -41,10 +63,96 @@ app.on('browser-window-created',(_,w)=>{
     const assert=(v,n)=>{if(!v)throw Error(n)}
     const wait=t=>new Promise(resolve=>setTimeout(resolve,t))
     await wait(400)
+    for(let tick=0;tick<60&&!main.children.length;tick++)await wait(50)
     if(!${demo}){
-    assert(page==='choose','First launch')
+    assert(page==='choose','First launch '+page+' '+msg.textContent)
     const labels=()=>[...document.querySelectorAll('#actions button')].map(el=>el.textContent).join(',')
-    assert(labels()==='Connect,Exit','Welcome actions')
+    assert(labels()==='Connect,Library,Exit','Welcome actions')
+    const settle=async()=>{for(let i=0;i<100&&busy;i++)await wait(25)}
+    act('ArrowRight');act('Enter');await settle()
+    assert(page==='library'&&main.querySelector('input').value.includes('complete'),'Offline library settings')
+    const hintsText=()=>[...document.querySelectorAll('footer span')].map(el=>el.textContent).join(',')
+    assert(hintsText()==='✚Move,ASelect,BBack,YSave,StartExit','Offline settings hints')
+    assert(main.textContent.includes('Kodi can recognize')&&main.textContent.includes('scans for videos')&&main.textContent.includes('separate video sources'),'Library guidance')
+    act('ArrowDown')
+    for(const hint of ['Keep seeding','separate copy','stops seeding']){
+     assert(document.activeElement.textContent.includes(hint),'Method guidance '+hint)
+     act('Enter')
+    }
+    act('ArrowUp')
+    act('Enter')
+    assert(hintsText()==='✚Move,AType,XDelete,YDone,BCancel','Library editor hints')
+    act('X');act('Escape')
+    assert(main.querySelector('input').value.endsWith('complete'),'Cancel path edit')
+    assert(!main.querySelector('input[type=password]'),'Library setup needs no credentials')
+    const findButton=label=>[...main.querySelectorAll('button')].find(el=>el.textContent.startsWith(label))
+    findButton('Save and review Kodi setup').focus()
+    act('Enter');await settle()
+    assert(document.activeElement.textContent==='Back to settings','First-run Kodi preview '+msg.textContent)
+    assert(!(await libraryCall('kodiPreview')).folders.some(f=>f.registered),'Save and preview does not grant or register')
+    act('Escape')
+    const kodiButton=()=>[...main.querySelectorAll('button')].find(el=>el.textContent.startsWith('Set up Kodi'))
+    kodiButton().focus();act('Enter');await settle()
+    assert(document.activeElement.textContent==='Back to settings','Kodi safe focus '+msg.textContent)
+    act('Escape')
+    assert(document.activeElement===kodiButton(),'Kodi cancel restores focus')
+    act('Enter');await settle()
+    act('ArrowDown');act('Enter');await settle()
+    assert(kodiButton()?.textContent.includes('both video sources'),'Kodi setup '+msg.textContent)
+    act('ArrowDown');act('Enter');await settle()
+    assert(document.activeElement.textContent==='Back to settings'&&main.textContent.includes('Remove the read-only'),'Undo preview')
+    act('Escape')
+    assert(document.activeElement.textContent.startsWith('Undo Kodi setup'),'Undo cancel')
+    act('Enter');await settle()
+    act('ArrowDown');act('Enter');await settle()
+    const afterUndo=await libraryCall('kodiPreview')
+    assert(afterUndo.access==='hidden'&&afterUndo.folders.every(f=>!f.registered&&f.created),'Undo sources and access')
+    act('Y');await settle()
+    assert(page==='library'&&inventory.groups.length===2,'Saved offline library settings')
+    act('Enter')
+    assert(document.activeElement.textContent.includes('Hardlink'),'Transmission default')
+    act('Enter')
+    assert(wizard.tv&&wizard.show.title==='Show','Recognize TV batch')
+    act('Menu');act('Escape')
+    assert(page==='library'&&document.activeElement.textContent.includes('Review'),'Restore wizard')
+    act('Y');await settle()
+    act('ArrowDown');act('ArrowDown');act('Enter');await settle()
+    assert(inventory.organized.length===2&&inventory.groups.length===1,'Commit season · '+msg.textContent)
+    act('Enter')
+    assert(document.activeElement.textContent.includes('Copy'),'Preferred copy')
+    act('Enter')
+    assert(wizard.files.length===2&&!wizard.tv,'Movie batch')
+    act('Enter');await settle()
+    assert(msg.textContent.includes('3 / 3'),'Preview · '+msg.textContent)
+    const events=[]
+    const stopProgress=desktop.onImportProgress(event=>events.push(event))
+    act('ArrowDown');act('ArrowDown');act('Enter');await settle()
+    stopProgress()
+    assert(events.some(e=>e.count===2&&e.total===4194304&&e.done===e.total),'Progress over IPC')
+    assert(inventory.organized.length===4&&!inventory.groups.length,'Commit batch · '+msg.textContent)
+    await openLibrary(true)
+    const paths=[...main.querySelectorAll('input')]
+    paths[0].value='~/Review';paths[0].oninput()
+    paths[1].value='~/Offline';paths[1].oninput()
+    act('Y');await settle()
+    assert(findButton('Retry scan')&&main.textContent.includes('Scan incomplete'),'Offline source recovery')
+    findButton('Edit source 2').click();await settle()
+    assert(document.activeElement.value==='~/Offline','Edit correct source')
+    act('Escape');await settle()
+    findButton('Extras').click();act('Enter');act('Y')
+    assert(!wizard.files[0].selected&&document.activeElement.textContent==='Include file','Sample stays excluded')
+    act('Enter');assert(wizard.files[0].selected,'Explicit sample inclusion')
+    act('Escape');act('Escape')
+    findButton('Mixed').click();act('Enter');act('Y')
+    assert(document.activeElement.dataset.file.endsWith('Film.2022.mkv')&&msg.textContent.includes('Film.2022'),'Mixed batch error focus')
+    act('ArrowDown');act('Enter');act('Y');await settle()
+    assert(msg.textContent.includes('3 / 3'),'Exclude movie and review episode')
+    act('Escape');act('Escape');act('Escape')
+    assert(document.activeElement===findButton('Mixed'),'Return to same group')
+    act('Y');await settle()
+    assert(document.activeElement===findButton('Mixed'),'Refresh restores focus')
+    act('Escape');await settle()
+    assert(page==='choose','Return to setup')
     const fields=[...main.querySelectorAll('input')]
     assert(document.activeElement.textContent==='Connect','Default action')
     assert(fields[0].value==='http://localhost:9696'&&fields[2].value==='http://localhost:9091','Default endpoints')
@@ -67,7 +175,10 @@ app.on('browser-window-created',(_,w)=>{
     act('Escape')
     assert(!busy&&page==='choose','Cancel connection check')
     act('ArrowRight')
-    assert(document.activeElement.textContent==='Exit','Exit beside Connect')
+    assert(document.activeElement.textContent==='Library','Library beside Connect')
+    act('ArrowRight')
+    assert(document.activeElement.textContent==='Exit','Exit after Library')
+    act('ArrowLeft')
     act('ArrowLeft')
     fields[1].value=''
     fields[1].oninput()
@@ -90,7 +201,7 @@ app.on('browser-window-created',(_,w)=>{
     await checkServices()
     assert(states()==='connected,connected'&&!msg.textContent,'Recovery')
     assert(page==='choose'&&main.querySelector('h2').textContent==='Connection settings','Reopen settings')
-    assert(labels()==='Connect,Cancel','Settings actions')
+    assert(labels()==='Connect,Library,Cancel','Settings actions')
     // Hold a successful result after the helper finishes but before the UI accepts it.
     const originalRead=read
     const previous=await desktop.send({op:'settings'})
@@ -117,7 +228,7 @@ app.on('browser-window-created',(_,w)=>{
     assert(states()==='checking,checking','Saved connection pending')
     for(let i=0;i<50&&states().includes('checking');i++)await wait(50)
     assert(states()==='connected,connected','Saved connection verified')
-    return 'PASS: welcome, cancellation, live connection, independent status, recovery and settings'
+    return 'PASS: offline Library, TV and movie batches, welcome, cancellation, live connection, independent status, recovery and settings'
     }
     assert(page==='search'&&results.length===4&&!token&&!settingsAvailable,'Explicit demo flag')
     act('Y')
@@ -244,7 +355,7 @@ app.on('browser-window-created',(_,w)=>{
     return 'PASS: --demo, sort focus, keyboard, drafts, cancellation, safe send, refresh, pause, resume, exit'
    })()`)
    if(child)throw Error('Connection helper still running')
-   if(!demo&&JSON.parse(fs.readFileSync(preference,'utf8')).prowlarr!==defaults.prowlarr)
+   if(!demo&&JSON.parse(require('node:fs').readFileSync(credentials.preference,'utf8')).prowlarr!==defaults.prowlarr)
      throw Error('Cancelled connection was persisted')
    console.log(report)
    if(!demo)for(const width of [1280,1920,3840]){
@@ -268,17 +379,36 @@ app.on('browser-window-created',(_,w)=>{
       check(Math.abs(bounds.left+bounds.right-innerWidth)<2&&bounds.width<innerWidth*.8,'centered settings')
       check(main.scrollHeight<=main.clientHeight+1,'settings fit '+large+' '+main.scrollHeight+'/'+main.clientHeight)
       act('Escape')
-      query='';render('search',3);act('Enter');type('W'.repeat(160))
+      query='';render('search',nav.children.length);act('Enter');type('W'.repeat(160))
       check(body.scrollWidth<=innerWidth&&msg.scrollHeight-msg.scrollTop<=msg.clientHeight+1,'draft caret')
       check(main.scrollWidth<=main.clientWidth&&main.scrollHeight<=main.clientHeight+1,'keyboard fits '+large+' '+main.scrollHeight+'/'+main.clientHeight)
       act('Escape')
       results=[{...samples[0],title:'W'.repeat(180)+'END'}]
-      render('search',4);act('Enter')
+      render('search',nav.children.length+1);act('Enter')
       check(main.scrollWidth<=main.clientWidth&&main.querySelector('h2').textContent.endsWith('END'),'wrapped title')
       check(document.activeElement.textContent==='Cancel','safe default')
       act('ArrowDown')
       check(document.activeElement.getBoundingClientRect().bottom<=main.getBoundingClientRect().bottom+1,'action visible')
       act('Escape')
+      await openLibrary()
+      const footer=document.querySelector('footer')
+      const buttons=()=>[...footer.querySelectorAll('b')].map(el=>el.textContent).join(',')
+      check(buttons()==='✚,A,B,Y,LB,Start'&&footer.textContent.includes('YRefresh'),'Connected Library hints')
+      check(footer.scrollWidth<=footer.clientWidth+1&&footer.lastChild.getBoundingClientRect().top<footer.firstChild.getBoundingClientRect().bottom,'Library footer fits')
+      const season=[...main.querySelectorAll('button')].find(el=>el.textContent.startsWith('Season'))
+      season.click();act('ArrowDown');act('ArrowDown');act('Enter')
+      check(buttons()==='✚,A,B,Y,Start'&&footer.textContent.includes('YReview'),'Metadata hints')
+      await review()
+      check(buttons()==='✚,A,B,Start','Confirmation hints')
+      for(let i=0;i<11;i++)act('ArrowDown')
+      act('Enter');act('ArrowDown')
+      const action=document.activeElement
+      check(action.textContent.startsWith('Move 12')&&action.textContent.includes('Removes originals'),'Move warning')
+      const warning=action.querySelector('.details').getBoundingClientRect()
+      check(warning.bottom<=main.getBoundingClientRect().bottom+1&&warning.top>=main.getBoundingClientRect().top-1,'Move warning visible')
+      act('Escape');act('Escape');act('Escape')
+      check(document.activeElement.textContent.startsWith('Season'),'Restore season')
+      showSearch()
      }
      act('X')
      return 'PASS: '+innerWidth+'x'+innerHeight+' standard and large text, long titles and queries'
@@ -290,5 +420,5 @@ app.on('browser-window-created',(_,w)=>{
  })
 })
 JS
-timeout 20 ./couchkit-fetch --windowed --disable-gpu
-timeout 20 ./couchkit-fetch --windowed --disable-gpu --demo
+timeout 45 ./couchkit-fetch --windowed --password-store=basic --disable-gpu
+timeout 45 ./couchkit-fetch --windowed --password-store=basic --disable-gpu --demo

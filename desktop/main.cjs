@@ -1,9 +1,9 @@
-const {app, BrowserWindow, ipcMain, session, safeStorage} = require('electron')
+const {app, BrowserWindow, ipcMain, session} = require('electron')
 const {execFile} = require('node:child_process')
-const fs = require('node:fs')
 const path = require('node:path')
 app.setName('CouchKit Fetch')
-const preference = path.join(app.getPath('userData'), 'connection')
+const credentials = require('./credentials.cjs')(app.getPath('userData'))
+const validRequest = require('./requests.cjs')
 let win, child
 const demo = process.argv.includes('--demo')
 const defaults = {prowlarr:'http://localhost:9696',transmission:'http://localhost:9091',username:'',key:'',password:''}
@@ -28,44 +28,18 @@ async function checkConnection(fields) {
   return {attempt}
 }
 
-function commitConnection(attempt) {
+async function commitConnection(attempt) {
   if (!checkedConnection || attempt !== connectionAttempt)
     return {error:'Connection check expired. Choose Connect again.'}
   const next = checkedConnection
   discardConnection()
-  try { warning = saveConnection(next) }
+  try { warning = await credentials.saveConnection(next) }
   catch { warning = 'Connected for this session only. Could not save settings.' }
   config = next
   live = true
   return {warning}
 }
 
-function loadConnection(){
-  if(demo || !fs.existsSync(preference))return
-  try{
-    const saved=fs.readFileSync(preference,'utf8')
-    if(saved!=='podman'){
-      const record=JSON.parse(saved)
-      config=record.encrypted
-        ? JSON.parse(safeStorage.decryptString(Buffer.from(record.encrypted,'base64')))
-        : {...defaults,...record}
-    }
-    live=true
-  }catch{
-    warning='Could not unlock saved settings. Check your desktop keyring or reconnect.'
-  }
-}
-function saveConnection(next){
-  let record=next
-  if(next.key||next.password){
-    if(!safeStorage.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend()==='basic_text')
-      return 'Connected for this session only. Unlock your desktop keyring to save credentials.'
-    record={encrypted:safeStorage.encryptString(JSON.stringify(next)).toString('base64')}
-  }
-  fs.writeFileSync(preference+'.tmp',JSON.stringify(record),{mode:0o600})
-  fs.renameSync(preference+'.tmp',preference)
-  return ''
-}
 function connectionDraft(fields){
   const next={}
   for(const name of Object.keys(defaults)){
@@ -102,6 +76,34 @@ function backend(payload) {
     proc.stdin.end(JSON.stringify(payload))
   })
 }
+
+let libraryBusy = false
+function libraryRequest(data) {
+  if (libraryBusy) return {error:'Library is busy.'}
+  libraryBusy = true
+  return new Promise(resolve => {
+    const proc = execFile('/usr/bin/python3', ['-I','-B',path.join(__dirname,'library.py'),
+      path.join(app.getPath('userData'),'library.json')], {maxBuffer:64*1024*1024}, (err,out)=>{
+      libraryBusy = false
+      if (!err) {
+        try { return resolve(JSON.parse(out)) } catch {}
+      }
+      resolve({error:'Library helper failed. Check Python 3 and SQLite.'})
+    })
+    if(data.action==='commit'){
+      const lines=require('node:readline').createInterface({input:proc.stderr})
+      lines.on('line',line=>{
+        try{
+          const event=JSON.parse(line)
+          if(!win.isDestroyed())win.webContents.send('import-progress',event)
+        }catch{}
+      })
+    }
+    proc.stdin.on('error',()=>{})
+    proc.stdin.end(JSON.stringify(data))
+  })
+}
+app.on('before-quit', event=>{ if(libraryBusy)event.preventDefault() })
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance',()=>{win?.restore();win?.focus()})
@@ -110,8 +112,15 @@ else {
     for(const proc of probes.values())proc.kill()
   })
   app.on('window-all-closed',()=>app.quit())
-  app.whenReady().then(()=>{
-    loadConnection()
+  app.whenReady().then(async()=>{
+    if(!demo){
+      try {
+        const saved=await credentials.loadConnection(defaults)
+        if(saved){config=saved;live=true}
+      } catch {
+        warning='Could not unlock saved settings. Check your desktop keyring or reconnect.'
+      }
+    }
     const local = session.defaultSession
     local.setPermissionRequestHandler((_wc,_p,cb)=>cb(false))
     local.webRequest.onBeforeRequest((details,cb)=>cb({cancel:!details.url.startsWith('file:')}))
@@ -123,6 +132,7 @@ else {
     win.webContents.on('will-navigate',e=>e.preventDefault())
     ipcMain.handle('couchkitFetch',async(e,data)=>{
       if (e.senderFrame!==win.webContents.mainFrame) throw Error('Unknown window')
+      if (!validRequest(data)) return {error:'Invalid request. Check the fields and try again.'}
       if (data.op==='exit') {app.quit();return}
       if (data.op==='cancel') {
         discardConnection()
@@ -132,6 +142,7 @@ else {
         }
         return
       }
+      if (data.op==='library'&&!demo) return libraryRequest(data)
       if (data.op==='mode') return live?'live':demo?'demo':'choose'
       if (data.op==='settings'&&!demo) {
         const {key,password,...fields}=config
