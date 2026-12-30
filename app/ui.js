@@ -228,7 +228,7 @@ function render(next,index,notice=''){
  if(page==='library')return drawLibrary()
  button(nav,'Search',showSearch).setAttribute('aria-current',!['queue','job'].includes(page))
  button(nav,'Downloads',showQueue).setAttribute('aria-current',['queue','job'].includes(page))
- if(settingsAvailable){button(nav,'Library',()=>openLibrary());button(nav,'Settings',settings)}
+ if(settingsAvailable){button(nav,'Organize',()=>openLibrary());button(nav,'Settings',settings)}
  hints()
  if(page==='search'){
   const input=button(main,query||'Search for a title…',()=>{editing=true;draft=query;render('keys',nav.children.length+keyIndex)})

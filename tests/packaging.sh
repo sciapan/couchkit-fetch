@@ -7,6 +7,7 @@ trap 'rm -rf -- "$sandbox"' EXIT
 cp -R app desktop "$sandbox/"
 mkdir -p "$sandbox/work/couchkit-fetch/resources/app"
 ln -s "$PWD/work/electron.zip" "$sandbox/work/electron.zip"
+ln -s "$PWD/work/tinytag.whl" "$sandbox/work/tinytag.whl"
 cd "$sandbox"
 touch work/couchkit-fetch/resources/app/obsolete.txt
 bash desktop/build.sh
@@ -15,9 +16,10 @@ if grep -q 'obsolete.txt' contents; then
   echo 'Stale file packaged' >&2
   exit 1
 fi
-for file in app/{index.html,styles.css,keyboard.js,controls.js,kodi.js,library-settings.js,organizer.js,sofa.webp,couchkit-fetch.png,ui.js,library.js,connections.js,server.py} desktop/{main.cjs,preload.cjs,catalog.py,library_db.py,credentials.cjs,requests.cjs,library.py,kodi.py,bridge.py,package.json}; do
+for file in app/{index.html,styles.css,keyboard.js,controls.js,kodi.js,library-settings.js,organizer.js,music.js,sofa.webp,couchkit-fetch.png,ui.js,library.js,connections.js,server.py} desktop/{main.cjs,preload.cjs,catalog.py,music.py,library_db.py,credentials.cjs,requests.cjs,library.py,kodi.py,bridge.py,package.json}; do
   grep -Fxq "couchkit-fetch/resources/app/${file##*/}" contents
 done
+grep -Fxq "couchkit-fetch/resources/app/tinytag/tinytag.py" contents
 echo 'PASS: clean release package'
 
 python3 -B - <<'PY'

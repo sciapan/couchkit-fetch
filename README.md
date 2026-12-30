@@ -1,13 +1,13 @@
 # CouchKit Fetch
 
 Search torrents through Prowlarr and manage Transmission downloads from the couch.
-Version 0.2.0 adds a local media Library to the desktop app. You can use it
+Version 0.2.0 adds an organizer for movies, TV shows and music. You can use it
 without connecting either service.
 
 ## Build for Linux x86-64
 
-Requires Bash, curl, sha256sum, unzip and tar. The build downloads a pinned
-Electron runtime and verifies its checksum before packaging the app.
+Requires Bash, curl, sha256sum, unzip and tar. The build downloads pinned versions of
+Electron and TinyTag and checks both SHA-256 digests before packaging the app.
 
 ```bash
 bash desktop/build.sh
@@ -22,7 +22,7 @@ bash couchkit-fetch/install.sh
 ```
 
 Launch **CouchKit Fetch** from the applications menu. To update, quit the app
-and repeat the installation. Existing Harbor installations remain separate.
+and repeat the installation.
 
 ## Steam
 
@@ -64,13 +64,13 @@ unavailable, Fetch warns you and keeps the new connection for this session
 only. Any previous saved connection remains in place. Exiting Fetch leaves
 downloads running.
 
-## Library
+## Organize
 
-Choose **Library** at startup or use the Library tab after connecting. The desktop
+Choose **Organize** at startup or use the Organize tab after connecting. The desktop
 app uses Python 3 with SQLite. The browser prototype and demo do not access media.
 
 1. Confirm the source folders and preferred methods. Fetch suggests
-   `~/Downloads/CouchKit/complete` (Hardlink) and `~/Videos` (Copy). Use the
+   `~/Downloads/CouchKit/complete` (Hardlink), `~/Videos` and `~/Music` (Copy). Use the
    actual host path for a custom Transmission mount. Remote downloads must be
    mounted locally. Add other drives as separate sources and avoid overlapping
    folders. Only point Fetch at completed files.
@@ -80,7 +80,7 @@ app uses Python 3 with SQLite. The browser prototype and demo do not access medi
    destinations, confirmed metadata and method. Source paths and preferences
    stay in Fetch's local settings. If a source is offline, choose **Edit source**
    to correct the path or reconnect the drive and choose **Retry scan**.
-3. Pick a video or folder in Unorganized. Choose a method, edit metadata and
+3. Pick an album, video or folder under **Ready to organize**. Choose a method, edit metadata and
    review every destination before confirming. Use Y (F2) to review, B to go
    back and Y on the list to rescan. Only explicit confirmation imports media.
    Scans skip hidden folders, symbolic links and the destination subtree.
@@ -92,7 +92,7 @@ app uses Python 3 with SQLite. The browser prototype and demo do not access medi
    such as `Film.ru.srt` travel with the video. Kodi can use the resulting
    `Movies` and `TV Shows` folders as separate sources.
 
-Hardlink keeps seeding and shares video data with the original. Editing either
+Hardlink keeps seeding and shares file data with the original. Editing either
 file changes both. Different mounts, subvolumes and some filesystems can prevent
 linking even when the devices match. Choose Copy if linking fails. Copy keeps
 independent files. Move also makes independent copies and needs temporary space
@@ -115,12 +115,42 @@ Fetch suggests titles, years and episode numbers from filenames offline.
 Review and correct them before importing. Once you configure and scan the
 video sources in Kodi, Kodi can retrieve artwork and descriptions.
 
+### Albums and discographies
+
+Music and videos appear together in **Organize**. If you already have a
+saved library, add any extra music directories in **Library settings**. Fetch
+keeps your current sources. A download with both music and videos lets you
+choose which to organize first.
+
+Fetch reads MP3, FLAC, Ogg, Opus, M4A and WAV tags offline using the bundled
+[TinyTag](https://github.com/tinytag/tinytag) reader. Each album folder stays together
+by default, including CD or Disc subfolders. Select a whole discography
+or just the albums you want. Unselected albums stay in the list.
+
+If album tags disagree, Fetch suggests a title from the folder name and shows
+the track count for each tag. Review the folder as one album or choose **Split
+by embedded tags** to preview separate albums. Tracks without an album tag
+get their own group when you split. Choose **Keep as one album** to undo the
+split before import. Kodi may still list separate albums based on the tags.
+
+Review the album artist, title, year and track list. Edits affect folder names
+only. Fetch never rewrites audio tags. When tags are incomplete, Fetch suggests
+names from the paths and warns that Kodi may group tracks incorrectly.
+An example destination is `Music/Artist/Album (2001)/Disc 01/01 - Title.flac`.
+Single-disc albums normally omit the disc folder.
+
+The preview lists every track and recognized cover image. Fetch includes
+`cover`, `folder`, `front` and `albumart` images in JPEG, PNG or WebP format.
+Move leaves the original images in place because other albums may share them.
+Imported files leave the list. Browse your media in Kodi.
+
 ## Set up Kodi
 
 Launch the Kodi Flatpak once to initialize its main profile, then close it.
 Choose **Save and review Kodi setup** in Library settings for a new destination,
 or **Set up Kodi** for a saved one. Review the path and proposed changes. Choose **Confirm Kodi setup** to
-create missing Movies and TV Shows folders and register them as video sources.
+create missing folders and register Movies and TV Shows as video sources and
+Music as a music source.
 Fetch adds a per-user read-only Flatpak permission for the saved library root
 if it is hidden. Existing read-write access is preserved.
 
@@ -131,8 +161,9 @@ sources or permissions. If a step fails, folders or access may already have
 been added. Resolve the reported issue and retry.
 
 Open **Kodi → Videos → Files** and set the content type and information
-provider for each source. Run a library scan in Kodi when ready. Fetch does
-not edit Kodi's video database or scan settings.
+provider for each video source. In **Music → Files**, open the music source's
+context menu and scan it into the library. Fetch leaves Kodi's databases and
+scan settings untouched.
 
 ### Undo Kodi setup
 
@@ -145,9 +176,8 @@ sources are skipped and the permission is retained in those cases.
 
 Undo removes the recorded read-only grant if it still matches, restoring an
 explicit denial if one existed. It leaves other permissions, media files,
-folders, and Kodi library records in place. Setup from older versions without
-a local record cannot be undone automatically. If you switch libraries,
-select the original library again before undoing its setup.
+folders, and Kodi library records in place.
+To undo setup for a different library, select that library first.
 
 ## Controls
 
@@ -158,7 +188,7 @@ Use the bottom row to switch between ЙЦУКЕН and QWERTY, clear, insert a sp
 - X on setup or Search toggles larger text. F3 also toggles text size.
 - Y cycles between seed count, smallest first and largest first while keeping the selected result.
 - On the keyboard, X deletes a character and Y submits. B stops a pending search and keeps your draft. Press B while editing to discard edits.
-- RB opens Downloads, then Library. Progress, speed and ETA refresh every three seconds while visible. Y refreshes immediately.
+- RB opens Downloads, then Organize. Progress, speed and ETA refresh every three seconds while visible. Y refreshes immediately.
 - LB returns to the selected result or unfinished keyboard draft. A opens a transfer and B cancels. Start opens the exit confirmation.
 - After sending, focus stays on the Downloads tab. Press Down to select a transfer. If the list fails to refresh, press Y to retry without sending again.
 - Keyboard shortcuts include F2 for Y and Shift+Enter to submit from the on-screen keyboard.

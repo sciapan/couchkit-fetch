@@ -1,4 +1,4 @@
-// Only the main process handles stored credentials. Preserve the existing formats.
+// Only the main process handles stored credentials.
 const fs=require('node:fs')
 const path=require('node:path')
 const {randomUUID}=require('node:crypto')
@@ -28,12 +28,10 @@ module.exports=function credentials(directory,safeStorage=require('electron').sa
   const preference=path.join(directory,'connection')
   return {
     preference,
-    async loadConnection(defaults){
+    async loadConnection(){
       if(!fs.existsSync(preference))return null
-      const saved=fs.readFileSync(preference,'utf8')
-      if(saved==='podman')return defaults
-      const record=JSON.parse(saved)
-      if(!record.encrypted)return {...defaults,...record}
+      const record=JSON.parse(fs.readFileSync(preference,'utf8'))
+      if(!record.encrypted)return record
       return JSON.parse(await decrypt(safeStorage,Buffer.from(record.encrypted,'base64')))
     },
     async saveConnection(next){

@@ -10,7 +10,20 @@ export XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache"
 tar xzf dist/couchkit-fetch-linux-x64.tar.gz -C "$HOME"
 bash "$HOME/couchkit-fetch/install.sh"
 desktop-file-validate "$HOME/.local/share/applications/couchkit-fetch.desktop"
+python3 -B - <<'PYTHON'
+import sys
+from pathlib import Path
+sys.path.insert(0, 'tests')
+from music_test import tagged
+folder = Path.home() / 'Review' / 'Band - Essentials (2025)'
+folder.mkdir(parents=True)
+for n in range(1, 33):
+    (folder / f'{n:02}.mp3').write_bytes(tagged(TALB='Essentials' if n <= 30 else 'Other',
+                                               TPE1='Band', TIT2=f'Title {n}', TRCK=str(n)))
+PYTHON
 cd "$HOME/.local/share/couchkit-fetch"
+# Inject controller actions explicitly so physical input cannot steer the hidden test window.
+echo 'Object.defineProperty(navigator,"getGamepads",{value:()=>[]})' >> resources/app/controls.js
 # Exercise cancellation through real IPC without touching the user's services.
 cat > resources/app/bridge.py <<'PYTHON'
 import json, sys, time
@@ -29,10 +42,12 @@ if data['op'] == 'connect':
     sys.exit()
 print(json.dumps({'error': 'Unexpected test request'}))
 PYTHON
-mkdir -p "$HOME/Review"/{Mixed,Extras,Season}
+mkdir -p "$HOME/Review"/{Mixed,Extras,Season,Discography/First,Discography/Second}
+touch "$HOME/Review/Discography/First/01 - Start.flac" "$HOME/Review/Discography/First/cover.jpg"
+touch "$HOME/Review/Discography/Second/01 - End.mp3"
 touch "$HOME/Review/Mixed/Film.2022.mkv" "$HOME/Review/Mixed/Story.S02E01.mkv" "$HOME/Review/Extras/Sample.mkv"
 for n in {01..12}; do touch "$HOME/Review/Season/Series.S01E$n.mkv"; done
-mkdir -p "$HOME/Videos/Collection"
+mkdir -p "$HOME/Music" "$HOME/Videos/Collection"
 truncate -s 4M "$HOME/Videos/Collection/First.2020.mkv"
 touch "$HOME/Videos/Collection/First.2020.mkv" "$HOME/Videos/Collection/Second.2021.mp4"
 mkdir -p "$HOME/Downloads/CouchKit/complete/Show"
@@ -67,13 +82,13 @@ app.on('browser-window-created',(_,w)=>{
     if(!${demo}){
     assert(page==='choose','First launch '+page+' '+msg.textContent)
     const labels=()=>[...document.querySelectorAll('#actions button')].map(el=>el.textContent).join(',')
-    assert(labels()==='Connect,Library,Exit','Welcome actions')
+    assert(labels()==='Connect,Organize,Exit','Welcome actions')
     const settle=async()=>{for(let i=0;i<100&&busy;i++)await wait(25)}
     act('ArrowRight');act('Enter');await settle()
-    assert(page==='library'&&main.querySelector('input').value.includes('complete'),'Offline library settings')
+    assert(page==='library'&&main.querySelector('input').value.includes('complete'),'Offline library settings · '+page+' · '+msg.textContent+' · '+document.activeElement.tagName)
     const hintsText=()=>[...document.querySelectorAll('footer span')].map(el=>el.textContent).join(',')
     assert(hintsText()==='✚Move,ASelect,BBack,YSave,StartExit','Offline settings hints')
-    assert(main.textContent.includes('Kodi can recognize')&&main.textContent.includes('scans for videos')&&main.textContent.includes('separate video sources'),'Library guidance')
+    assert(main.textContent.includes('Kodi can recognize')&&main.textContent.includes('scans for videos')&&main.textContent.includes('separate sources'),'Library guidance')
     act('ArrowDown')
     for(const hint of ['Keep seeding','separate copy','stops seeding']){
      assert(document.activeElement.textContent.includes(hint),'Method guidance '+hint)
@@ -98,7 +113,7 @@ app.on('browser-window-created',(_,w)=>{
     assert(document.activeElement===kodiButton(),'Kodi cancel restores focus')
     act('Enter');await settle()
     act('ArrowDown');act('Enter');await settle()
-    assert(kodiButton()?.textContent.includes('both video sources'),'Kodi setup '+msg.textContent)
+    assert(kodiButton()?.textContent.includes('all three media sources'),'Kodi setup '+msg.textContent)
     act('ArrowDown');act('Enter');await settle()
     assert(document.activeElement.textContent==='Back to settings'&&main.textContent.includes('Remove the read-only'),'Undo preview')
     act('Escape')
@@ -117,7 +132,7 @@ app.on('browser-window-created',(_,w)=>{
     assert(page==='library'&&document.activeElement.textContent.includes('Review'),'Restore wizard')
     act('Y');await settle()
     act('ArrowDown');act('ArrowDown');act('Enter');await settle()
-    assert(inventory.organized.length===2&&inventory.groups.length===1,'Commit season · '+msg.textContent)
+    assert(inventory.groups.length===1&&main.textContent.includes('Ready to organize · 1')&&!findButton('Show'),'Commit season · '+msg.textContent)
     act('Enter')
     assert(document.activeElement.textContent.includes('Copy'),'Preferred copy')
     act('Enter')
@@ -129,16 +144,49 @@ app.on('browser-window-created',(_,w)=>{
     act('ArrowDown');act('ArrowDown');act('Enter');await settle()
     stopProgress()
     assert(events.some(e=>e.count===2&&e.total===4194304&&e.done===e.total),'Progress over IPC')
-    assert(inventory.organized.length===4&&!inventory.groups.length,'Commit batch · '+msg.textContent)
-    await openLibrary(true)
+    assert(!inventory.groups.length&&main.textContent.includes('Everything is organized.')&&
+           document.activeElement.textContent==='Library settings'&&main.querySelectorAll('button').length===2,'Commit batch · '+msg.textContent)
+    act('Escape');await settle()
+    act('ArrowRight');act('Enter');await settle()
+    assert(main.textContent.includes('Everything is organized.'),'Organize reopens saved sources')
+    act('Enter');await settle()
     const paths=[...main.querySelectorAll('input')]
     paths[0].value='~/Review';paths[0].oninput()
     paths[1].value='~/Offline';paths[1].oninput()
     act('Y');await settle()
-    assert(findButton('Retry scan')&&main.textContent.includes('Scan incomplete'),'Offline source recovery')
+    assert(findButton('Retry scan')&&main.textContent.includes('Scan incomplete')&&!main.textContent.includes('Everything is organized.'),'Offline source recovery')
     findButton('Edit source 2').click();await settle()
     assert(document.activeElement.value==='~/Offline','Edit correct source')
     act('Escape');await settle()
+    findButton('Discography').click();act('Enter')
+    assert(msg.textContent.includes('2 of 2 albums'), 'Album selection '+msg.textContent)
+    act('ArrowDown');act('Enter')
+    assert(msg.textContent.includes('0 of 2 albums'),'Deselect all')
+    act('ArrowDown');act('Enter')
+    assert(msg.textContent.includes('1 of 2 albums'),'Choose one album')
+    act('ArrowDown');act('Enter')
+    assert(main.textContent.includes('Missing tags')&&main.textContent.includes('Start.flac'),'Track list')
+    const artist=main.querySelector('input')
+    artist.value='Test Artist';artist.oninput()
+    act('Y');act('Y');await settle()
+    assert(main.textContent.includes('Music/Test Artist/First/01 - Start.flac')&&main.textContent.includes('cover.jpg'),'Album preview '+msg.textContent)
+    act('Enter');act('Enter');await settle()
+    assert(!findButton('Test Artist')&&findButton('Discography').textContent.includes('1 album'),'Partial discography '+msg.textContent)
+    findButton('Discography').click();act('Enter')
+    assert(msg.textContent.includes('Album details'),'Single album skips selection')
+    act('Escape');act('Escape')
+    findButton('Band - Essentials').click();act('Enter')
+    assert(wizard.albums.length===1&&main.textContent.includes('32 tracks')&&main.textContent.includes('Album tags differ'),'Folder default')
+    assert(main.textContent.includes('Other · 2 tracks')&&main.textContent.includes('Essentials · 30 tracks'),'Tag counts')
+    act('Y');await settle()
+    assert(main.textContent.includes('Album tags differ')&&main.textContent.includes('Essentials (2025)/32 - Title 32.mp3'),'Combined preview')
+    act('Escape');act('ArrowDown');act('Enter')
+    assert(wizard.albums.length===2&&wizard.albums[1].files.length===2,'Split by tag')
+    act('Y');await settle()
+    assert(main.textContent.includes('Other (2025)/32 - Title 32.mp3'),'Split preview '+msg.textContent)
+    act('Escape');findButton('Keep as one album').click()
+    assert(wizard.albums.length===1&&wizard.albums[0].files.length===32,'Undo split')
+    act('Escape');act('Escape')
     findButton('Extras').click();act('Enter');act('Y')
     assert(!wizard.files[0].selected&&document.activeElement.textContent==='Include file','Sample stays excluded')
     act('Enter');assert(wizard.files[0].selected,'Explicit sample inclusion')
@@ -175,9 +223,9 @@ app.on('browser-window-created',(_,w)=>{
     act('Escape')
     assert(!busy&&page==='choose','Cancel connection check')
     act('ArrowRight')
-    assert(document.activeElement.textContent==='Library','Library beside Connect')
+    assert(document.activeElement.textContent==='Organize','Organize beside Connect')
     act('ArrowRight')
-    assert(document.activeElement.textContent==='Exit','Exit after Library')
+    assert(document.activeElement.textContent==='Exit','Exit after Organize')
     act('ArrowLeft')
     act('ArrowLeft')
     fields[1].value=''
@@ -201,7 +249,7 @@ app.on('browser-window-created',(_,w)=>{
     await checkServices()
     assert(states()==='connected,connected'&&!msg.textContent,'Recovery')
     assert(page==='choose'&&main.querySelector('h2').textContent==='Connection settings','Reopen settings')
-    assert(labels()==='Connect,Library,Cancel','Settings actions')
+    assert(labels()==='Connect,Organize,Cancel','Settings actions')
     // Hold a successful result after the helper finishes but before the UI accepts it.
     const originalRead=read
     const previous=await desktop.send({op:'settings'})
@@ -228,7 +276,7 @@ app.on('browser-window-created',(_,w)=>{
     assert(states()==='checking,checking','Saved connection pending')
     for(let i=0;i<50&&states().includes('checking');i++)await wait(50)
     assert(states()==='connected,connected','Saved connection verified')
-    return 'PASS: offline Library, TV and movie batches, welcome, cancellation, live connection, independent status, recovery and settings'
+    return 'PASS: offline Organize, album selection, TV and movie batches, welcome, cancellation, live connection, independent status, recovery and settings'
     }
     assert(page==='search'&&results.length===4&&!token&&!settingsAvailable,'Explicit demo flag')
     act('Y')
@@ -393,6 +441,7 @@ app.on('browser-window-created',(_,w)=>{
       await openLibrary()
       const footer=document.querySelector('footer')
       const buttons=()=>[...footer.querySelectorAll('b')].map(el=>el.textContent).join(',')
+      check(nav.children[2].textContent==='Organize'&&nav.children[2].getAttribute('aria-current')==='true','Active Organize tab')
       check(buttons()==='✚,A,B,Y,LB,Start'&&footer.textContent.includes('YRefresh'),'Connected Library hints')
       check(footer.scrollWidth<=footer.clientWidth+1&&footer.lastChild.getBoundingClientRect().top<footer.firstChild.getBoundingClientRect().bottom,'Library footer fits')
       const season=[...main.querySelectorAll('button')].find(el=>el.textContent.startsWith('Season'))

@@ -9,18 +9,15 @@ COLUMNS = ('source', 'fingerprint', 'destination', 'output', 'method', 'metadata
 
 def check_schema(db):
     version = db.execute('PRAGMA user_version').fetchone()[0]
-    if version not in (0, VERSION):
-        raise ValueError('Unsupported library version. Check for a newer Fetch release.')
-    expected = {'library': ('id',), 'imports': COLUMNS}
-    if version:
-        expected['pending'] = COLUMNS
+    if version != VERSION:
+        raise ValueError('Unsupported library version. Choose a compatible library folder.')
+    expected = {'library': ('id',), 'imports': COLUMNS, 'pending': COLUMNS}
     tables = dict(db.execute("SELECT name, type FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"))
     if tables != dict.fromkeys(expected, 'table'):
         raise ValueError('Unexpected library database. Check the destination folder.')
     for table, columns in expected.items():
         if tuple(row[1] for row in db.execute(f'PRAGMA table_info({table})')) != columns:
             raise ValueError('Unexpected library columns. Check the database version.')
-    return version
 
 
 def database(root, identity=None, initialize=False, check=False):
@@ -43,19 +40,18 @@ def database(root, identity=None, initialize=False, check=False):
             db.execute("""CREATE TABLE imports (
                 source TEXT, fingerprint TEXT, destination TEXT, output TEXT,
                 method TEXT, metadata TEXT, created TEXT DEFAULT CURRENT_TIMESTAMP)""")
-        version = check_schema(db)
+            db.execute('CREATE TABLE pending AS SELECT * FROM imports WHERE 0')
+            db.execute(f'PRAGMA user_version={VERSION}')
+        check_schema(db)
         ids = db.execute('SELECT id FROM library LIMIT 2').fetchall()
         if len(ids) != 1 or not isinstance(ids[0][0], str) or not ids[0][0]:
             raise ValueError('Invalid library identity. Check the database.')
         found = ids[0][0]
         if identity and found != identity:
             raise ValueError('Different library detected. Check settings.')
-        if check or initialize or not version:
+        if check or initialize:
             if db.execute('PRAGMA quick_check(1)').fetchone() != ('ok',):
                 raise ValueError('Library database check failed. Restore a known good backup.')
-        if not version:
-            db.execute('CREATE TABLE pending AS SELECT * FROM imports WHERE 0')
-            db.execute(f'PRAGMA user_version={VERSION}')
         db.commit()
         return db, found
     except Exception:

@@ -92,7 +92,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=='/styles.css':
             return self.reply(200,(ROOT/'styles.css').read_text(),'text/css')
         if self.path not in ('/','/ui.js','/library.js','/connections.js','/controls.js',
-                             '/keyboard.js','/kodi.js','/library-settings.js','/organizer.js'):
+                             '/keyboard.js','/kodi.js','/library-settings.js','/organizer.js','/music.js'):
             return self.send_error(404)
         if self.path=='/':
             html=(ROOT/'index.html').read_text().replace('TOKEN',TOKEN if LIVE else '')

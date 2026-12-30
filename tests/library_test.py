@@ -67,7 +67,7 @@ library.handle(Path(sys.argv[1]), request)
         self.interrupt_after_first_file('Move')
         inventory = self.call('scan')
         self.assertIn('recovered', inventory['recovery'])
-        self.assertEqual(len(inventory['organized']), 1)
+        self.assertEqual(len(list(self.root.rglob('*.mkv'))), 1)
         self.assertTrue(all(path.exists() for path in originals))
         self.assertEqual(len(self.items()), 1)
         self.organize(self.items())
@@ -81,23 +81,36 @@ library.handle(Path(sys.argv[1]), request)
         target = self.organize(self.items())
         self.assertTrue(target.with_suffix('.en.srt').exists())
 
-    def test_private_settings_and_upgrade(self):
-        self.video('One.mkv')
-        self.organize(self.items())
-        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
-        self.config.chmod(0o664)
+    def test_private_settings_and_current_schema(self):
         db = sqlite3.connect(self.root / library.DB)
         self.addCleanup(db.close)
-        db.executescript('DROP TABLE pending; PRAGMA user_version=0;')
-        self.assertFalse(self.call('scan')['groups'])
-        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
         self.assertEqual(db.execute('PRAGMA user_version').fetchone(), (1,))
-        db.execute('PRAGMA user_version=99')
-        with self.assertRaisesRegex(ValueError, 'Unsupported library version'):
-            self.call('scan')
-        db.executescript('PRAGMA user_version=1; CREATE TABLE other(id);')
+        self.assertEqual(db.execute('SELECT count(*) FROM pending').fetchone(), (0,))
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        self.config.chmod(0o664)
+        self.call('scan')
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        db.execute('CREATE TABLE other(id)')
         with self.assertRaisesRegex(ValueError, 'Unexpected library database'):
             self.call('scan')
+
+    def test_unsupported_schemas_are_unchanged(self):
+        self.video('One.mkv')
+        target = self.organize(self.items())
+        path = self.root / library.DB
+        db = sqlite3.connect(path)
+        self.addCleanup(db.close)
+        db.execute('DROP TABLE pending')
+        for version in (0, 99):
+            with self.subTest(version=version):
+                db.execute(f'PRAGMA user_version={version}')
+                before = path.read_bytes()
+                with self.assertRaisesRegex(ValueError, 'Unsupported library version'):
+                    self.call('scan')
+                with self.assertRaisesRegex(ValueError, 'Unsupported library version'):
+                    self.call('save', settings=self.settings)
+                self.assertEqual(path.read_bytes(), before)
+                self.assertEqual(target.read_bytes(), b'video')
 
     def test_partial_copy_and_move(self):
         original = self.video('Arrival.2016.mkv')
@@ -125,7 +138,7 @@ library.handle(Path(sys.argv[1]), request)
         self.assertTrue(one.samefile(dest))
         one.unlink()
         self.assertTrue(dest.exists())
-        self.assertIn('TV Shows/Show/Season 02/Show S02E03.mkv', self.call('scan')['organized'])
+        self.assertTrue((self.root / 'TV Shows/Show/Season 02/Show S02E03.mkv').is_file())
 
     def test_stale_and_conflicting_preview(self):
         original = self.video('First.mkv')
@@ -169,7 +182,7 @@ library.handle(Path(sys.argv[1]), request)
         with patch.object(library, 'transfer', fail), self.assertRaises(OSError):
             self.organize(self.items(), 'Move')
         self.assertEqual(len(self.items()), 2)
-        self.assertFalse(self.call('scan')['organized'])
+        self.assertFalse(list(self.root.rglob('*.mkv')))
         with sqlite3.connect(self.root / library.DB) as db:
             self.assertEqual(db.execute('SELECT COUNT(*) FROM imports').fetchone()[0], 0)
 
@@ -232,7 +245,7 @@ library.handle(Path(sys.argv[1]), request)
             result = self.call('commit', plan=plan, **args)
         self.assertFalse(result['retained'])
         self.assertFalse(file.exists())
-        self.assertEqual(len(self.call('scan')['organized']), 2)
+        self.assertEqual(len(list(self.root.rglob('*.mkv'))), 2)
 
     def test_move_rechecks_after_commit(self):
         original = self.video('Film.mkv')
@@ -260,7 +273,7 @@ library.handle(Path(sys.argv[1]), request)
         for method in ('Copy', 'Move'):
             def interrupt(src, writer, progress):
                 if src == second:
-                    self.assertEqual(self.call('scan')['organized'], [])
+                    self.assertEqual(list(self.root.rglob('*.mkv')), [])
                     writer.write(b'part')
                     raise KeyboardInterrupt
                 return transfer(src, writer, progress)
@@ -269,7 +282,7 @@ library.handle(Path(sys.argv[1]), request)
                 with self.assertRaises(KeyboardInterrupt):
                     self.organize(self.items(), method)
                 self.assertTrue(original.exists() and second.exists())
-                self.assertFalse(self.call('scan')['organized'])
+                self.assertFalse(list(self.root.rglob('*.mkv')))
                 self.assertFalse(list(self.root.rglob('*.part')))
         events = []
         with patch.object(library, 'report_progress', events.append):

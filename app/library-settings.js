@@ -12,9 +12,9 @@ function librarySettings(kodiStatus,sourceIndex){
  }
  function display(index=0){
   libraryScreen('Library settings',cancel,{label:'Save',action:save})
-  details(main,['Fetch organizes movies and TV shows into folders Kodi can recognize. You review each import before Fetch changes any files.'])
+  details(main,['Fetch organizes movies, TV shows and music into folders Kodi can recognize. You review each import before Fetch changes any files.'])
   heading('Source directories')
-  details(main,['Choose which folders Fetch scans for videos. Videos found in these folders and their subfolders appear under Unorganized until you import them.'])
+  details(main,['Choose which folders Fetch scans for videos and music. Files found in these folders and their subfolders appear in Organize until you import them.'])
   details(main,['Select Preferred method to change the default for each folder. You can choose a different method at import time.'])
   draft.sources.forEach((source,i)=>{
    field('Source '+(i+1),source,'path')
@@ -33,7 +33,7 @@ function librarySettings(kodiStatus,sourceIndex){
    display((draft.sources.length-1)*3)
   })
   heading('Library destination')
-  details(main,['Choose where Fetch stores organized videos. Kodi can use Movies and TV Shows as separate video sources.'])
+  details(main,['Choose where Fetch stores organized media. Kodi can use Movies, TV Shows and Music as separate sources.'])
   field('Library root',draft,'root',()=>updateKodiStatus())
   details(main,['Fetch keeps your import history in .couchkit.db in this folder. Make sure the drive is connected and writable.'])
   heading('Kodi integration')
@@ -64,8 +64,8 @@ function librarySettings(kodiStatus,sourceIndex){
   function updateKodiStatus(){
    setup.querySelector('span').textContent=needsSave()?'Save and review Kodi setup':'Set up Kodi'
    const hint=needsSave()?'Save library settings now. Review and confirm Kodi changes separately.':
-    kodiStatus.error||(kodiReady(kodiStatus)?'Kodi has library access and both video sources.':
-    'Review library access and register Movies and TV Shows in Kodi. Close Kodi before setup.')
+    kodiStatus.error||(kodiReady(kodiStatus)?'Kodi has library access and all three media sources.':
+    'Review library access and register Movies, TV Shows and Music in Kodi. Close Kodi before setup.')
    setup.querySelector('.details').textContent=hint
   }
   updateKodiStatus()

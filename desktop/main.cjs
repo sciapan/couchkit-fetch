@@ -115,10 +115,10 @@ else {
   app.whenReady().then(async()=>{
     if(!demo){
       try {
-        const saved=await credentials.loadConnection(defaults)
+        const saved=await credentials.loadConnection()
         if(saved){config=saved;live=true}
       } catch {
-        warning='Could not unlock saved settings. Check your desktop keyring or reconnect.'
+        warning='Could not read saved connection settings. Check your desktop keyring or reconnect.'
       }
     }
     const local = session.defaultSession

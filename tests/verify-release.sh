@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 for file in desktop/*.sh tests/*.sh; do bash -n "$file"; done
 for file in app/*.js desktop/*.cjs; do node --check "$file"; done
+bash desktop/tag-reader.sh
 for file in tests/*.py; do python3 -B "$file"; done
 node --test tests/*.cjs
 bash desktop/build.sh

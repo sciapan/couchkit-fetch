@@ -1,13 +1,21 @@
-function beginGroup(group){
+function beginGroup(group,music){
+ const mixed=group.albums?.length&&group.files.length
+ if(mixed&&music===undefined)return chooseMedia(group)
+ if(music||!group.files.length){
+  const albums=group.albums.map(a=>({...a,selected:true}))
+  wizard={group,albums,files:albums.flatMap(a=>a.files),mixed,
+          method:!group.linkable&&group.method==='Hardlink'?'Copy':group.method}
+  return chooseMethod()
+ }
  const files=structuredClone(group.files)
  const first=files.find(f=>f.episode)
- wizard={group,files,tv:!!first,show:{title:first?.title||basename(group.path),year:first?.year||''},
+ wizard={group,files,mixed,tv:!!first,show:{title:first?.title||basename(group.path),year:first?.year||''},
          method:!group.linkable&&group.method==='Hardlink'?'Copy':group.method}
  chooseMethod()
 }
 function chooseMethod(){
  const w=wizard
- libraryScreen('1 / 3   ·   Choose a method',()=>render('library'))
+ libraryScreen('1 / 3   ·   Choose a method',()=>w.mixed?chooseMedia(w.group):render('library'))
  heading(basename(w.group.path))
  const hints=[
   w.group.linkable?'Keep seeding without duplicating data. Both names share all edits.':'Unavailable across filesystems. Choose Copy instead.',
@@ -17,7 +25,7 @@ function chooseMethod(){
  methods.forEach((method,i)=>{
   const disabled=i===0&&!w.group.linkable
   const el=row(method,disabled?'Unavailable':method===w.method?'Selected':'',()=>{
-   if(!disabled){w.method=method;metadata()}
+   if(!disabled){w.method=method;w.albums?chooseAlbums():metadata()}
   })
   details(el,[hints[i]])
   if(disabled)el.setAttribute('aria-disabled','true')
@@ -107,21 +115,31 @@ function review(){
  }
  const items=selected.map(f=>w.tv?{...f,...w.show}:f)
  const request={items,tv:w.tv,method:w.method}
+ return previewImport(request,()=>metadata(),quantity(items.length,'video'))
+}
+
+function previewImport(request,back,label,missingTags=false,conflictingTags=false){
  return run('Checking files and destinations…',async()=>{
   const plan=await libraryCall('preview',request)
-  libraryScreen('3 / 3   ·   Review   ·   '+plan.method,()=>metadata())
-  heading(items.length+' videos · '+(plan.files.length-items.length)+' subtitles · '+(plan.needed?size(plan.needed):'0 B')+' extra')
+  libraryScreen('3 / 3   ·   Review   ·   '+plan.method,back)
+  const extras=request.music?quantity(request.items.length,'album'):quantity(plan.files.length-request.items.length,'subtitle')
+  heading(label+' · '+extras+' · '+(plan.needed?size(plan.needed):'0 B')+' extra')
+  if(conflictingTags)details(main,[conflictWarning])
+  if(missingTags)details(main,['Some tracks have missing tags. Kodi may group them incorrectly.'])
+  if(request.music)details(main,['Audio tags stay unchanged. Original cover images are kept even when moving tracks.'])
   if(plan.gaps.length)details(main,['Check gaps in episode numbering for season '+plan.gaps.join(', ')+'.'])
   details(main,[libraryConfig.root,plan.method==='Move'?'Originals will be removed. Seeding will stop.':'Originals will be preserved.'])
+  let confirm
+  if(request.music)button(main,'Jump to confirmation',()=>confirm.focus())
   for(const file of plan.files){
    const el=row(basename(file.source),'',()=>{msg.textContent=file.source})
    details(el,[file.source,'→ '+file.dest])
   }
   const moving=plan.method==='Move'
-  const confirm=primary((moving?'Move ':'Organize ')+items.length+(items.length===1?' video':' videos'),()=>importFiles(request,plan))
+  confirm=primary((moving?'Move ':'Organize ')+label,()=>importFiles(request,plan))
   if(moving)details(confirm,['Removes originals after verification. Active torrents may stop seeding.'])
-  button(main,'Back to metadata',()=>metadata())
-  focusAt(plan.method!=='Move'&&plan.files.length===1?1:0)
+  button(main,request.music?'Back to albums':'Back to metadata',back)
+  focusAt(!request.music&&!moving&&plan.files.length===1?1:0)
  })
 }
 

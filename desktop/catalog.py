@@ -3,14 +3,17 @@ import os
 import re
 from pathlib import Path
 
+import music
 from library_db import recover_publication
 
 VIDEO = {'.mkv', '.mp4', '.m4v', '.avi', '.mov', '.webm', '.mpg', '.mpeg', '.ts', '.m2ts', '.wmv'}
+MEDIA = VIDEO | music.AUDIO
 SUB = {'.srt', '.ass', '.ssa', '.vtt', '.sub', '.idx'}
 METHODS = ('Hardlink', 'Copy', 'Move')
 DEFAULT = dict(root='~/Media/Library', sources=[
     dict(path='~/Downloads/CouchKit/complete', method='Hardlink'),
-    dict(path='~/Videos', method='Copy')])
+    dict(path='~/Videos', method='Copy'),
+    dict(path='~/Music', method='Copy')])
 
 
 def require(condition, message):
@@ -62,7 +65,7 @@ def infer(path):
                 episode=str(int(match[3])) if match else '')
 
 
-def videos(folder, exclude, warnings):
+def media_files(folder, exclude, warnings):
     def failed(error):
         warnings.append(str(error))
     for base, dirs, files in os.walk(folder, onerror=failed):
@@ -71,7 +74,7 @@ def videos(folder, exclude, warnings):
                          not (parent / d).is_symlink() and parent / d != exclude)
         for name in sorted(files):
             path = parent / name
-            if name.startswith('.') or path.suffix.lower() not in VIDEO or path.is_symlink():
+            if name.startswith('.') or path.suffix.lower() not in MEDIA or path.is_symlink():
                 continue
             try:
                 if path.is_file():
@@ -82,13 +85,12 @@ def videos(folder, exclude, warnings):
 
 def scan(settings, db):
     root = validate(settings)
-    warnings, organized, linked, imported = [], [], set(), set()
+    warnings, linked, imported = [], set(), set()
     outputs = {}
-    for path, stamp in videos(root, None, warnings):
+    for path, stamp in media_files(root, None, warnings):
         relative = str(path.relative_to(root))
         outputs[relative] = stamp
         linked.add(stamp)
-        organized.append(relative)
     recovered = recover_publication(db, root, fingerprint)
     for src, stamp, dest, output in db.execute('SELECT source,fingerprint,destination,output FROM imports'):
         if outputs.get(dest) == output:
@@ -100,20 +102,34 @@ def scan(settings, db):
         if not folder.is_dir():
             missing.append(dict(index=index, path=str(folder)))
             continue
-        for path, stamp in videos(folder, root, warnings):
-            key = str(folder / path.relative_to(folder).parts[0])
-            group = groups.setdefault(key, dict(path=key, method=source['method'], total=0, files=[]))
+        for path, stamp in media_files(folder, root, warnings):
+            # Keep one row per download, including albums placed directly in a source.
+            audio_file = path.suffix.lower() in music.AUDIO
+            at_root = path.parent == folder or (path.parent.parent == folder and
+                                                  music.DISC.fullmatch(path.parent.name))
+            key = str(folder if audio_file and at_root else folder / path.relative_to(folder).parts[0])
+            group = groups.setdefault(key, dict(path=key, method=source['method'], total=0, files=[], tracks=[], source=str(folder)))
             group['total'] += 1
             if stamp in linked or (str(path), stamp) in imported:
+                continue
+            if audio_file:
+                group['tracks'].append(dict(path=str(path), stamp=stamp, size=path.stat().st_size,
+                                            **music.song(path)))
                 continue
             sample = bool(re.search(r'(?i)\b(sample|trailer|extras?)\b', str(path.relative_to(folder)).replace('_',' ')))
             group['files'].append(dict(path=str(path), stamp=stamp, size=path.stat().st_size,
                                        extra=sample, selected=not sample, **infer(path)))
     for group in groups.values():
-        group['files'].sort(key=lambda f: [int(s) if s.isdigit() else s.lower()
-                                           for s in re.split(r'(\d+)', f['path'])])
-        group['linkable'] = all(Path(f['path']).stat().st_dev == root.stat().st_dev for f in group['files'])
-    return dict(groups=[g for g in groups.values() if g['files']], organized=organized, warnings=warnings, missing=missing, recovery=recovered)
+        def natural(file):
+            return [int(s) if s.isdigit() else s.lower() for s in re.split(r'(\d+)', file['path'])]
+        group['files'].sort(key=natural)
+        tracks = group.pop('tracks')
+        tracks.sort(key=natural)
+        group['albums'] = music.albums(tracks)
+        group['linkable'] = all(Path(f['path']).stat().st_dev == root.stat().st_dev
+                                for f in group['files'] + tracks)
+    return dict(groups=[g for g in groups.values() if g['files'] or g['albums']],
+                warnings=warnings, missing=missing, recovery=recovered)
 
 
 def subtitles(video):

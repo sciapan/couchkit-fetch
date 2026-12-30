@@ -19,6 +19,19 @@ test('library requests accept only supported fields and actions', () => {
   assert.ok(!valid({op:'health',service:'unknown'}))
 })
 
+test('local service settings round-trip as JSON without keyring access', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'fetch-test-'))
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+  const prefs = credentials(dir,{})
+  assert.equal(await prefs.loadConnection(),null)
+  const local = {prowlarr:'http://localhost:9696',transmission:'http://localhost:9091',
+                 username:'',key:'',password:''}
+  await prefs.saveConnection(local)
+  assert.deepEqual(await prefs.loadConnection(),local)
+  fs.writeFileSync(prefs.preference,'podman')
+  await assert.rejects(prefs.loadConnection(),SyntaxError)
+})
+
 test('private storage and session fallback with a simulated keyring', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'fetch-test-'))
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
@@ -31,7 +44,7 @@ test('private storage and session fallback with a simulated keyring', async t =>
   const prefs = credentials(dir,storage)
   const connection = {key:'test-key',password:'test-password'}
   await prefs.saveConnection(connection)
-  assert.deepEqual(await prefs.loadConnection({}),connection)
+  assert.deepEqual(await prefs.loadConnection(),connection)
   for(const file of fs.readdirSync(dir)){
     const name = path.join(dir,file)
     assert.equal(fs.statSync(name).mode & 0o777,0o600)
@@ -39,5 +52,5 @@ test('private storage and session fallback with a simulated keyring', async t =>
   }
   storage.getSelectedStorageBackend=()=>'basic_text'
   assert.match(await prefs.saveConnection({key:'temporary'}),/session only/)
-  assert.deepEqual(await credentials(dir,storage).loadConnection({}),connection)
+  assert.deepEqual(await credentials(dir,storage).loadConnection(),connection)
 })

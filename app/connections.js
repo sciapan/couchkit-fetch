@@ -142,7 +142,7 @@ async function settings(){
   for(const [name,input] of Object.entries(inputs))values[name]=input.value
   connectServices(form,values)
  })
- button(actions,'Library',()=>openLibrary(true))
+ button(actions,'Organize',()=>openLibrary())
  button(actions,formReturn?'Cancel':'Exit',leaveSettings)
  connect.focus()
 }

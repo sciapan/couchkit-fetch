@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import tempfile
@@ -59,6 +60,7 @@ class KodiSetup(unittest.TestCase):
         self.assertEqual(self.grants, [('override', '--user', f'--filesystem={self.root}:ro', kodi.APP)])
         self.assertEqual(data, self.source.read_bytes())
         self.assertEqual(len(ET.parse(self.source).findall('video/source')), 2)
+        self.assertEqual(ET.parse(self.source).findtext('music/source/path'), str(self.root / 'Music') + '/')
         self.assertFalse(list(self.source.parent.glob('*.bak')))
 
     def test_preserve_existing(self):
@@ -125,18 +127,38 @@ class KodiSetup(unittest.TestCase):
         override = kodi.override_path()
         override.write_text(override.read_text().replace(':ro;', ':ro;/other:ro;')+'[Environment]\nA=B\n')
         plan = self.undo_preview()
-        self.assertEqual(plan['remove'], ['CouchKit Movies', 'CouchKit TV Shows'])
+        self.assertEqual(plan['remove'], ['CouchKit Movies', 'CouchKit TV Shows', 'CouchKit Music'])
         self.assertTrue(plan['revoke'])
         self.assertEqual(self.source.read_bytes(), original)
         self.undo(plan)
         self.assertEqual(next(self.source.parent.glob('*.bak')).read_bytes(), original)
         self.assertEqual(override.read_text(), '[Context]\nfilesystems=/other:ro;\n[Environment]\nA=B\n')
         self.assertEqual([n.text for n in ET.parse(self.source).findall('video/source/name')], ['Other'])
+        self.assertFalse(ET.parse(self.source).findall('music/source'))
         self.assertEqual(movie.read_bytes(), b'video')
         self.assertFalse(self.undo_preview()['remove'])
         self.assertFalse(self.undo_preview()['revoke'])
 
-    def test_preexisting_and_legacy(self):
+    def test_undo_requires_explicit_source_kind(self):
+        self.confirm(self.preview())
+        record, = self.home.glob('kodi-*.json')
+        state = json.loads(record.read_text())
+        entries = state['sources']
+        self.assertEqual(entries['CouchKit Music']['kind'], 'music')
+        self.assertEqual(entries['CouchKit Movies']['kind'], 'video')
+        self.assertEqual(entries['CouchKit Music']['signature'],
+                         kodi.source_signature(ET.parse(self.source).find('music/source')))
+        del entries['CouchKit Movies']['kind']
+        record.write_text(json.dumps(state))
+        plan = self.undo_preview()
+        self.assertEqual(plan['keep'], ['CouchKit Movies'])
+        self.assertFalse(plan['revoke'])
+        self.undo(plan)
+        self.assertEqual(ET.parse(self.source).findtext('video/source/name'), 'CouchKit Movies')
+        self.assertFalse(ET.parse(self.source).findall('music/source'))
+        self.assertIn(':ro;', kodi.override_path().read_text())
+
+    def test_preexisting_video_source_survives_undo(self):
         self.access = 'read-only'
         self.source.write_text('<sources><video><source><name>CouchKit Movies</name><path>' +
                                str(self.root / 'Movies').replace('&','&amp;') +
@@ -144,10 +166,19 @@ class KodiSetup(unittest.TestCase):
         self.assertFalse(self.undo_preview()['remove'])
         self.confirm(self.preview())
         plan = self.undo_preview()
-        self.assertEqual(plan['remove'], ['CouchKit TV Shows'])
+        self.assertEqual(plan['remove'], ['CouchKit TV Shows', 'CouchKit Music'])
         self.assertFalse(plan['revoke'])
         self.undo(plan)
         self.assertEqual(ET.parse(self.source).findtext('video/source/name'), 'CouchKit Movies')
+
+    def test_existing_music_source_survives_setup_and_undo(self):
+        self.access = 'read-only'
+        path = str(self.root / 'Music').replace('&', '&amp;')
+        self.source.write_text(f'<sources><music><source><name>Personal</name><path>{path}/</path>'
+                               '</source></music></sources>')
+        self.confirm(self.preview())
+        self.undo(self.undo_preview())
+        self.assertEqual([n.text for n in ET.parse(self.source).findall('music/source/name')], ['Personal'])
 
     def test_changed_source_and_stale_preview(self):
         self.confirm(self.preview())

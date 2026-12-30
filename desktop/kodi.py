@@ -9,7 +9,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 
 APP = 'tv.kodi.Kodi'
-FOLDERS = ('Movies', 'TV Shows')
+FOLDERS = {'Movies': 'video', 'TV Shows': 'video', 'Music': 'music'}
 
 
 def flatpak(*args):
@@ -43,7 +43,7 @@ def read_sources(path):
         tree = ET.fromstring(raw, parser=parser)
     except ET.ParseError:
         raise ValueError('Cannot read Kodi sources.xml. Check the XML before trying again.')
-    if tree.tag != 'sources' or len(tree.findall('video')) > 1:
+    if tree.tag != 'sources' or any(len(tree.findall(kind)) > 1 for kind in set(FOLDERS.values())):
         raise ValueError('Unexpected Kodi sources.xml structure. Check your Kodi configuration.')
     return raw, tree
 
@@ -63,19 +63,19 @@ def prepare(root, adding=True):
     if not path.parent.is_dir():
         raise ValueError('Launch Kodi once, close it, then select Set up Kodi again.')
     raw, tree = read_sources(path)
-    video = tree.find('video')
-    if video is None:
-        video = ET.SubElement(tree, 'video')
-        ET.SubElement(video, 'default', pathversion='1')
-    paths = {local_path(node.text) for node in video.findall('source/path')}
-    names = {(node.text or '').casefold() for node in video.findall('source/name')}
     folders = []
-    for folder in FOLDERS:
+    for folder, kind in FOLDERS.items():
+        section = tree.find(kind)
+        if section is None:
+            section = ET.SubElement(tree, kind)
+            ET.SubElement(section, 'default', pathversion='1')
+        paths = {local_path(node.text) for node in section.findall('source/path')}
+        names = {(node.text or '').casefold() for node in section.findall('source/name')}
         target = root / folder
         if target.is_symlink() or (target.exists() and not target.is_dir()):
             raise ValueError(f'Expected a regular directory at {target}.')
         exists = target in paths
-        folders.append(dict(folder=folder, registered=exists, created=target.is_dir()))
+        folders.append(dict(folder=folder, kind=kind, registered=exists, created=target.is_dir()))
         if exists or not adding:
             continue
         name = 'CouchKit ' + folder
@@ -83,7 +83,7 @@ def prepare(root, adding=True):
         while name.casefold() in names:
             name = f'CouchKit {folder} ({number})'
             number += 1
-        source = ET.SubElement(video, 'source')
+        source = ET.SubElement(section, 'source')
         ET.SubElement(source, 'name').text = name
         ET.SubElement(source, 'path', pathversion='1').text = str(target) + '/'
         ET.SubElement(source, 'allowsharing').text = 'false'
@@ -175,12 +175,15 @@ def source_signature(node):
 
 
 def undo(root, request, record, state, plan, path, raw, tree):
-    video = tree.find('video')
     remove, keep = [], []
-    for name, signature in state['sources'].items():
-        matches = [node for node in video.findall('source') if source_signature(node) == signature]
+    for name, entry in state['sources'].items():
+        if not isinstance(entry, dict) or entry.get('kind') not in FOLDERS.values():
+            keep.append(name)
+            continue
+        section = tree.find(entry['kind'])
+        matches = [node for node in section.findall('source') if source_signature(node) == entry.get('signature')]
         if len(matches) == 1:
-            video.remove(matches[0])
+            section.remove(matches[0])
             remove.append(name)
         else:
             keep.append(name)
@@ -237,7 +240,11 @@ def setup(root, request, profile, library_id):
     added = [f for f in plan['folders'] if not f['registered']]
     if added:
         write_sources(path, raw, tree)
-        for node in tree.findall('video/source')[-len(added):]:
-            state['sources'][node.findtext('name')] = source_signature(node)
+        for item in added:
+            kind = item['kind']
+            target = root / item['folder']
+            node = next(n for n in tree.findall(kind + '/source') if local_path(n.findtext('path')) == target)
+            name = node.findtext('name')
+            state['sources'][name] = dict(kind=kind, signature=source_signature(node))
         atomic_write(record, json.dumps(state).encode())
     return prepare(root)[0]

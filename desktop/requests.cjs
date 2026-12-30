@@ -7,7 +7,7 @@ const only=(obj,fields)=>object(obj)&&Object.keys(obj).every(key=>fields.include
 const fields={
   settings:[],scan:[],kodiPreview:[],kodiUndoPreview:[],kodiSetup:['plan'],kodiUndo:['plan'],
   save:['settings'],
-  preview:['items','tv','method'],commit:['items','tv','method','plan']
+  preview:['items','tv','music','method'],commit:['items','tv','music','method','plan']
 }
 
 function validLibrary(data){
@@ -22,8 +22,14 @@ function validLibrary(data){
   if(action==='kodiSetup'||action==='kodiUndo')return object(plan)&&text(plan.root)
   if(action==='commit'&&(!object(plan)||!Array.isArray(plan.files)))return false
   if(action==='preview'||action==='commit'){
-    return typeof data.tv==='boolean'&&method(data.method)&&Array.isArray(items)&&
-      items.length>0&&items.length<=10000&&items.every(item=>
+    if(typeof data.tv!=='boolean'||!method(data.method)||!Array.isArray(items)||
+       !items.length||items.length>10000)return false
+    if(data.music===true)return !data.tv&&items.every(album=>
+      only(album,['artist','album','year','tracks'])&&
+      ['artist','album','year'].every(k=>text(album[k]))&&
+      Array.isArray(album.tracks)&&album.tracks.length>0&&album.tracks.every(track=>
+        only(track,['path','stamp'])&&text(track.path)&&text(track.stamp)))
+    return data.music===undefined&&items.every(item=>
         only(item,['path','stamp','size','selected','extra','title','year','season','episode'])&&
         ['path','stamp','title','year','season','episode'].every(k=>text(item[k]))&&
         typeof item.selected==='boolean'&&typeof item.extra==='boolean'&&Number.isSafeInteger(item.size))

@@ -14,6 +14,7 @@ if __name__ == '__main__':
     # -I excludes the deployed helper directory from the Python search path.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import music
 from catalog import DEFAULT, METHODS, absolute, destination, file_stamp, fingerprint
 from catalog import require, scan, subtitles, validate
 from library_db import DB, database
@@ -34,37 +35,59 @@ def preview(settings, db, request):
     root = validate(settings)
     method = request['method']
     require(method in METHODS, 'Invalid method.')
-    available = {f['path']: f for g in scan(settings, db)['groups'] for f in g['files']}
+    groups = scan(settings, db)['groups']
+    available = {f['path']: f for g in groups for f in g['files']}
     plan, targets, sources = [], set(), set()
     episodes = set()
     needed = 0
-    for item in request['items']:
-        path = Path(item['path'])
-        require(str(path) in available and available[str(path)]['stamp'] == item['stamp'],
-                f'Source changed or already organized · {path.name}')
-        base = destination(item, request['tv'])
-        if request['tv']:
-            require(base not in episodes, f'Duplicate episode · {base.name}')
-            episodes.add(base)
-        for src, suffix in [(path, path.suffix), *subtitles(path)]:
-            relative = str(base) + suffix
-            # A sidecar may have finished just before an interrupted video.
-            target = root / relative
-            if src != path and target.is_file() and not target.is_symlink() and db.execute(
-                    'SELECT 1 FROM imports WHERE source=? AND fingerprint=? AND destination=? AND output=?',
-                    (str(src), fingerprint(src), relative, fingerprint(target))).fetchone():
-                continue
-            check_target(root, relative)
-            require(relative.casefold() not in targets and src not in sources,
-                    f'Duplicate mapping · {relative}')
-            targets.add(relative.casefold())
-            sources.add(src)
-            same = src.stat().st_dev == root.stat().st_dev
-            require(same or method != 'Hardlink', 'Different filesystems. Choose Copy.')
-            if method != 'Hardlink':
-                needed += src.stat().st_size
-            plan.append(dict(source=str(src), dest=relative, stamp=fingerprint(src), metadata=item))
-    require(plan, 'Select at least one video.')
+
+    def add(src, dest, item):
+        nonlocal needed
+        relative = str(dest)
+        target = root / relative
+        # An interrupted batch may have published a subtitle or cover already.
+        if str(src) != item['path'] and target.is_file() and not target.is_symlink() and db.execute(
+                'SELECT 1 FROM imports WHERE source=? AND fingerprint=? AND destination=? AND output=?',
+                (str(src), fingerprint(src), relative, fingerprint(target))).fetchone():
+            return
+        check_target(root, relative)
+        require(relative.casefold() not in targets and (src not in sources or music.ART.fullmatch(src.name)),
+                f'Duplicate mapping · {relative}')
+        targets.add(relative.casefold())
+        sources.add(src)
+        same = src.stat().st_dev == root.stat().st_dev
+        require(same or method != 'Hardlink', 'Different filesystems. Choose Copy.')
+        if method != 'Hardlink':
+            needed += src.stat().st_size
+        plan.append(dict(source=str(src), dest=relative, stamp=fingerprint(src), metadata=item))
+
+    if request.get('music'):
+        require(not request['tv'], 'Choose music or video.')
+        albums = {tuple(f['path'] for f in variant['files']): (variant, Path(group['source']))
+                  for group in groups for album in group['albums'] for variant in music.variants(album)}
+        for edit in request['items']:
+            key = tuple(f['path'] for f in edit['tracks'])
+            require(key in albums, 'Album changed. Refresh the library.')
+            album, source = albums[key]
+            tracks = {f['path']: f['stamp'] for f in album['files']}
+            require(edit['tracks'] == [dict(path=k, stamp=v) for k, v in tracks.items()],
+                    'Album tracks changed. Refresh the library.')
+            for src, dest in music.destinations(album, edit, source):
+                item = dict(artist=edit['artist'], album=edit['album'], year=edit['year'],
+                            path=str(src) if str(src) in tracks else key[0])
+                add(src, dest, item)
+    else:
+        for item in request['items']:
+            path = Path(item['path'])
+            require(str(path) in available and available[str(path)]['stamp'] == item['stamp'],
+                    f'Source changed or already organized · {path.name}')
+            base = destination(item, request['tv'])
+            if request['tv']:
+                require(base not in episodes, f'Duplicate episode · {base.name}')
+                episodes.add(base)
+            for src, suffix in [(path, path.suffix), *subtitles(path)]:
+                add(src, str(base) + suffix, item)
+    require(plan, 'Select at least one file.')
     require(needed <= shutil.disk_usage(root).free, 'Not enough free space in the library.')
     gaps = []
     if request['tv']:
@@ -202,7 +225,7 @@ def commit(settings, db, request):
                 staged.append((entry, src, dst, output, finish))
 
             # Record the expected identities durably before any file becomes
-            # visible. Publish subtitles first so an interrupted video is retryable.
+            # visible. Publish sidecars first so interrupted imports are retryable.
             staged.sort(key=lambda part: part[0]['source'] == part[0]['metadata']['path'])
             db.executemany('INSERT INTO pending VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)', [
                 (str(src), entry['stamp'], entry['dest'], output, method, json.dumps(entry['metadata']))
@@ -242,6 +265,9 @@ def commit(settings, db, request):
     retained = []
     if method == 'Move':
         for src, original, dst, output in made:
+            # A cover may also belong to other albums in the source folder.
+            if music.ART.fullmatch(src.name):
+                continue
             try:
                 verify_move(src, original, dst, output)
                 src.unlink()

@@ -15,7 +15,7 @@ async function libraryCall(action,data={}){
 }
 
 function openLibrary(configure=false,sourceIndex=0){
- return run('Opening library…',async()=>{
+ return run('Checking for media…',async()=>{
   libraryConfig=await libraryCall('settings')
   inventory=null
   if(configure||!libraryConfig.id){
@@ -119,7 +119,7 @@ function drawLibrary(){
  if(token){
   button(nav,'Search',showSearch)
   button(nav,'Downloads',showQueue)
-  button(nav,'Library',()=>openLibrary()).setAttribute('aria-current','true')
+  button(nav,'Organize',()=>openLibrary()).setAttribute('aria-current','true')
   button(nav,'Settings',settings)
   hints()
  }
@@ -131,7 +131,7 @@ function drawLibrary(){
   el.addEventListener('click',el.onfocus,{capture:true})
  }
  if(inventory){
-  heading('Unorganized · '+inventory.groups.length)
+  if(inventory.groups.length)heading('Ready to organize · '+inventory.groups.length)
   for(const warning of inventory.warnings)details(main,[warning])
   for(const missing of inventory.missing){
    const edit=row('Edit source '+(missing.index+1),'Offline or missing',()=>openLibrary(true,missing.index))
@@ -140,38 +140,19 @@ function drawLibrary(){
   if(inventory.missing.length||inventory.warnings.length){
    details(main,['Scan incomplete. Check the folder path or reconnect your drive.'])
    button(main,'Retry scan',()=>openLibrary())
-  }else if(!inventory.groups.length)details(main,['No videos waiting to be organized.'])
+  }else if(!inventory.groups.length)heading('✓ Everything is organized.')
   for(const group of inventory.groups){
-   const count=group.files.length
-   const info=count<group.total?count+' of '+group.total+' remaining':count===1?'1 video':count+' videos'
-   const el=row(basename(group.path),info+' · '+size(group.files.reduce((n,f)=>n+f.size,0)),()=>beginGroup(group))
+   const albums=group.albums||[]
+   const tracks=albums.flatMap(a=>a.files)
+   const count=group.files.length+tracks.length
+   const info=[count<group.total&&count+' of '+group.total+' remaining',
+               group.files.length&&quantity(group.files.length,'video'),
+               albums.length&&quantity(albums.length,'album'),tracks.length&&quantity(tracks.length,'track')]
+   const bytes=[...group.files,...tracks].reduce((n,f)=>n+f.size,0)
+   const el=row(basename(group.path),[...info,size(bytes)].filter(Boolean).join(' · '),()=>beginGroup(group))
    details(el,[group.path])
    rememberRow(el,group.path)
   }
-  const shows=new Map(), movies=[]
-  for(const path of inventory.organized){
-   const parts=path.split('/')
-   if(parts[0]!=='TV Shows'||parts.length<4){movies.push(path);continue}
-   if(!shows.has(parts[1]))shows.set(parts[1],new Map())
-   const seasons=shows.get(parts[1])
-   if(!seasons.has(parts[2]))seasons.set(parts[2],[])
-   seasons.get(parts[2]).push(path)
-  }
-  heading('Organized · '+(movies.length+shows.size))
-  if(!inventory.organized.length)details(main,['No videos in this library yet.'])
-  for(const [name,seasons] of shows){
-   const show=()=>{
-    libraryScreen(name,()=>render('library'))
-    for(const [season,files] of seasons)row(season,files.length+' videos',()=>{
-     libraryScreen(name+' · '+season,show)
-     for(const file of files)row(basename(file),'',()=>{msg.textContent=file})
-     focusAt(0)
-    })
-    focusAt(0)
-   }
-   rememberRow(row(name,seasons.size===1?'1 season':seasons.size+' seasons',show),'show/'+name)
-  }
-  for(const file of movies)rememberRow(row(basename(file),file.startsWith('Movies/')?'Movie':'Video',()=>{msg.textContent=file}),file)
  }
  button(main,'Library settings',()=>openLibrary(true))
  button(main,'Refresh',()=>openLibrary())
